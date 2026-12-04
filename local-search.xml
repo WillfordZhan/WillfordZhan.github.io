@@ -4,6 +4,43 @@
   
   
   <entry>
+    <title>工单分段下发与排程架构设计：从多维聚合到零债快捷组的四次思维收敛</title>
+    <link href="/2026/12/04/work-order-segmented-dispatch-architecture-evolution/"/>
+    <url>/2026/12/04/work-order-segmented-dispatch-architecture-evolution/</url>
+    
+    <content type="html"><![CDATA[<p>制造执行系统里，原有工单下发只开放了两个口子：<strong>按日期下发</strong>（把某一天的全厂预排草稿一次转正）和<strong>按整张工单下发</strong>。一旦进入前后道节奏截然不同的工厂——例如某消失模铸造厂里「白模成型 + 粘涂烘干」产能充裕、适合按交期倒排，而「熔炼浇注」产能受限、必须按合金材质与炉容凑炉——这两种粗粒度下发方式会立刻失效：整单倒排会给浇注排出不可执行的日期，按日下发又会把尚未齐套或无需提前派发的后道工位一起推给现场。</p><p>围绕“如何支持工单分段预排与多维下发”，本次架构设计先后经历了四次关键收敛：从<strong>「前端多维聚合 × 统一后端下发内核」</strong>定调，到辨析<strong>「BOM 套子 BOM vs 单 BOM 分工序下发」</strong>的建模边界，再经受<strong>「不同工厂瓶颈位置漂移」</strong>的泛化拷问，最终主动拿掉核心资源表里的<strong>「人工静态瓶颈」</strong>字段，落回到零领域债的<strong>「单 BOM + 统一 <code>DispatchScope</code> 内核 + 常用快捷分组（做法 A）+ 方案 A 统一工作台与四重防漏护栏」</strong>。文内完整保留了讨论过程中产出的 7 套可交互原型，可直接在页面内点选推演。</p><h2 id="1-缘起与第一层定调：多维聚合前端-×-统一后端内核"><a href="#1-缘起与第一层定调：多维聚合前端-×-统一后端内核" class="headerlink" title="1. 缘起与第一层定调：多维聚合前端 × 统一后端内核"></a>1. 缘起与第一层定调：多维聚合前端 × 统一后端内核</h2><p>最先摆在桌面上的需求很直接：不同工厂的计划习惯差异极大，除了既有的「按日下发」和「按整单下发」，还需要评估增加两类能力：</p><ol><li><strong>按工序下发 &#x2F; 按工单选工序下发</strong>：生产时先排前几道工序，后续工序等毛坯产出后再排；下发任务时只发前几道，后道暂不排或留在草稿里。</li><li><strong>按机器组 &#x2F; 工位组下发</strong>：车间按工段自治，先下发造型组、浇注组等前道班组的任务，机加组、清理组后续再单独下发。</li></ol><p>在动手画页面前，先核对了制造排程模块现有的范围下发链路（<code>POST /preview/task-schedule-dispatch</code> → <code>POST /commands/dispatchTaskScheduleScope</code>，核心收敛在 <code>ScopedScheduleDispatch</code>）。这条链路本质上已经是一条标准化的 5 步执行流水线：</p><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">前端定制 / 聚合层（按工厂习惯启用 1~N 种视图）<br>┌──────────────┐ ┌────────────────┐ ┌───────────────┐ ┌───────────────┐<br>│  按日下发页   │ │ 工单选工序视图 │ │ 工位组看板视图 │ │ 跨单标准工序页 │<br>└──────┬───────┘ └───────┬────────┘ └───────┬───────┘ └───────┬───────┘<br>       └─────────────────┴────────┬─────────┴─────────────────┘<br>                                  ▼  统一产出多维过滤谓词 DispatchScope<br>┌─────────────────────────────────────────────────────────────────────┐<br>│ 统一后端内核（ScopedScheduleDispatch，零重复业务规则）               │<br>│  1. FILTER   : 从 ScheduleModel.drafts 圈选本次待发 TaskScheduleEntry│<br>│  2. VALIDATE : prepareSavedPortions(余量) + validateScopedCoverage  │<br>│                (前道覆盖) + ScheduleDateConstraints(日期队列防死锁) │<br>│  3. PREVIEW  : 按 日期×工位组×工位 返回变更前后队列、阻断原因与 token │<br>│  4. APPLY    : DispatchTasks.apply 转正式 Job，未选草稿自动拆留原批  │<br>└─────────────────────────────────────────────────────────────────────┘<br></code></pre></td></tr></table></figure><p>这意味着架构上完全不需要为每家工厂另起炉灶写多套下发逻辑：<strong>后端下发内核保持完全一致，所有前端视图的差异只在于生成给后端的过滤谓词 <code>DispatchScope</code> 不同</strong>。原有 <code>DispatchScope</code> 只接受二选一的 <code>scope = day | work</code>，只需泛化为统一的多维组合谓词即可：</p><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><code class="hljs json"><span class="hljs-punctuation">&#123;</span><br>  <span class="hljs-attr">&quot;scope&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;work&quot;</span><span class="hljs-punctuation">,</span><br>  <span class="hljs-attr">&quot;workIds&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-string">&quot;10086&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-string">&quot;10087&quot;</span><span class="hljs-punctuation">]</span><span class="hljs-punctuation">,</span><br>  <span class="hljs-attr">&quot;partIds&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-string">&quot;P-01-制芯&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-string">&quot;P-02-造型&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-string">&quot;P-03-浇注&quot;</span><span class="hljs-punctuation">]</span><span class="hljs-punctuation">,</span><br>  <span class="hljs-attr">&quot;machineGroupIds&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-string">&quot;MG-造型组&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-string">&quot;MG-浇注组&quot;</span><span class="hljs-punctuation">]</span><span class="hljs-punctuation">,</span><br>  <span class="hljs-attr">&quot;dateRange&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-string">&quot;2026-12-05&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-string">&quot;2026-12-06&quot;</span><span class="hljs-punctuation">]</span><br><span class="hljs-punctuation">&#125;</span><br></code></pre></td></tr></table></figure><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 1：</strong>统一后端内核 × 四种下发模式可行性全景（点击卡片查看 DispatchScope 契约）</span>    <a href="/demos/work-order-segmented-dispatch/dispatch-modes-overview-01.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dispatch-modes-overview-01.html" title="统一后端内核与四种下发模式可行性全景" loading="lazy" style="width:100%;height:clamp(560px,74vh,780px);border:0;display:block;background:#f8fafc;"></iframe></div><h3 id="四种下发模式的可行性辨析"><a href="#四种下发模式的可行性辨析" class="headerlink" title="四种下发模式的可行性辨析"></a>四种下发模式的可行性辨析</h3><p>把四种模式逐一映射到领域模型和既有代码后，它们的可行性与隐藏约束差异很清晰：</p><table><thead><tr><th align="left">下发模式</th><th align="left">可行性</th><th align="left">后端改造成本</th><th align="left">核心语义与工程约束</th></tr></thead><tbody><tr><td align="left"><strong>① 按日期下发</strong></td><td align="left">已落地</td><td align="left">无（复用 <code>scope=day</code>）</td><td align="left">粒度偏粗；同日混入未备料工单时难以剔除，但可附加可选 <code>machineGroupIds</code> 做到“按日 × 按组”</td></tr><tr><td align="left"><strong>② 按工单 + 可选工序</strong></td><td align="left">极高</td><td align="left">低（<code>scope=work</code> 增可选 <code>partIds</code>）</td><td align="left">预排阶段利用 <code>TaskCascade</code> 沿工序树向下求前道闭包，只选中间工序作入口即可做到“前几道先排、后道暂不排”；下发阶段已排未选的草稿自动留在原批次</td></tr><tr><td align="left"><strong>③ 按机器组 &#x2F; 工位组</strong></td><td align="left">极高</td><td align="left">低（<code>TaskScheduleEntry</code> 已有 <code>machineGroupId</code>）</td><td align="left">预览队列本就按工位组排序分组；<strong>必须叠加日期窗口</strong>（如今日&#x2F;近两日），否则一键发出未来数周草稿会让工位终端任务列表过载；同时需注意同一工位组可能跨工序复用</td></tr><tr><td align="left"><strong>④ 跨工单按标准工序</strong></td><td align="left">中等（需定口径）</td><td align="left">中（需按标准工艺定义 <code>processId</code> 聚合）</td><td align="left">容易与“单工单前 N 道”混淆；不同产品节点展示名（<code>nodeName</code>）常被改名，不能按文本聚合；存在循环工序或同名多道工序（如一次&#x2F;二次热处理、粗车&#x2F;精车）时聚合口径容易歧义</td></tr></tbody></table><p>这次辨析厘清了一个重要认知：现场口头常说的「按工序下发」，80% 的真实诉求其实是<strong>“单工单内先排发前几道，后几道暂不排”</strong>（本质是 ② 按工单选工序）或者<strong>“先发前道班组，后道班组过两天再发”</strong>（本质是 ③ 按工位组下发），而不是真正要跨几十张工单按标准工序名盲目合并。</p><h3 id="三套前端视觉交互原型对比"><a href="#三套前端视觉交互原型对比" class="headerlink" title="三套前端视觉交互原型对比"></a>三套前端视觉交互原型对比</h3><p>在统一后端内核定调之后，围绕“如何既贴合不同工厂操作习惯，又控制前端维护成本”，先拉出三套差异明显的视觉原型做直观对比：</p><ol><li><strong>方案 A · 统一任务下发中心（可配置聚合视角）</strong>：一个统一工作台，顶部通过工厂配置决定展示哪些聚合视角 Tab（<code>按工单（可选工序）</code> &#x2F; <code>按工位组</code> &#x2F; <code>按日期</code> &#x2F; <code>按工序</code>），左侧按所选维度展示待发草稿并支持快捷勾选，右侧常驻同一块队列影响预览区与确认按钮。<ul><li><strong>取舍</strong>：前端只有一套框架，维护与迭代成本最低；不足是对只需要极简单一视角的工厂来说，界面信息密度偏高。</li></ul></li></ol><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 2（方案 A）：</strong>统一任务下发中心 · 可配置聚合视角与右侧常驻队列预览</span>    <a href="/demos/work-order-segmented-dispatch/dispatch-plan-a-unified-hub-02.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dispatch-plan-a-unified-hub-02.html" title="方案 A：统一任务下发中心" loading="lazy" style="width:100%;height:clamp(540px,72vh,760px);border:0;display:block;background:#f8fafc;"></iframe></div><ol start="2"><li><strong>方案 B · 工厂专属定制轻页面 + 通用下发确认底座</strong>：把“圈选壳子”彻底做薄。分段生产工厂看到的是「工单工序流水线截断页」（点一下某道工序即可落下一把剪刀，标明“本次下发至第 3 道”）；工段自治工厂看到的是带负荷条的「机器组看板」；日清工厂看到的是极简「日计划条」。所有页面底层共用同一个 <code>CommonDispatchModal</code> 预览与提交抽屉。<ul><li><strong>取舍</strong>：单厂视觉最贴身、噪音最少；但随着工厂形态增多，前端需要长期维护多套异构页面路由与交互状态。</li></ul></li></ol><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 3（方案 B）：</strong>工厂专属定制轻页面（切换三类工厂查看不同壳子 + 统一 Scope 抽屉）</span>    <a href="/demos/work-order-segmented-dispatch/dispatch-plan-b-custom-pages-03.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dispatch-plan-b-custom-pages-03.html" title="方案 B：工厂专属定制下发页" loading="lazy" style="width:100%;height:clamp(540px,72vh,760px);border:0;display:block;background:#f8fafc;"></iframe></div><ol start="3"><li><strong>方案 C · 工单 × 工位组二维透视矩阵</strong>：横向放工位组、纵向放生产工单，顶部挂日期窗过滤。点行头选中整张工单，点列头选中整个机器组，点单个单元格精准选中某工单的某道工序，一屏同时覆盖交叉切片。<ul><li><strong>取舍</strong>：适合工位组数量在 5~8 个以内且经常做自由交叉筛选的计划员；一旦工位组超过 10 个或不同产品工艺路径差异很大，矩阵会迅速变得稀疏且被迫横向滚动。</li></ul></li></ol><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 4（方案 C）：</strong>工单 × 工位组二维透视矩阵（可点行头、列头、单元格交叉切片）</span>    <a href="/demos/work-order-segmented-dispatch/dispatch-plan-c-matrix-pivot-04.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dispatch-plan-c-matrix-pivot-04.html" title="方案 C：工单与工位组二维透视矩阵" loading="lazy" style="width:100%;height:clamp(500px,68vh,700px);border:0;display:block;background:#f8fafc;"></iframe></div><p>三套原型对比完毕后，讨论没有立刻停在 UI 选型上，而是被一个真实的铸造业务场景直接拉回了领域建模的深水区。</p><hr><h2 id="2-第一次思维转折：BOM-套子-BOM，还是单-BOM-分工序下发？"><a href="#2-第一次思维转折：BOM-套子-BOM，还是单-BOM-分工序下发？" class="headerlink" title="2. 第一次思维转折：BOM 套子 BOM，还是单 BOM 分工序下发？"></a>2. 第一次思维转折：BOM 套子 BOM，还是单 BOM 分工序下发？</h2><p>紧接着抛出的真实需求来自某消失模铸造工厂：</p><ul><li><strong>前段工序（「白模成型 → 粘涂烘干」）</strong>：产能近似无限，只要拿到交期，就可以直接按交期倒排生产；</li><li><strong>中段工序（「熔炼浇注」）</strong>：产能严格受限，且必须按合金材质（如 <code>QT450</code>）与中频炉容积合批凑炉，无法直接按单张订单交期倒排。</li></ul><p>此时出现了一个非常真实的纠结点：另一类铸造客户已经在系统里落了<strong>「BOM 套子 BOM」</strong>（例如把通用砂模建成子 BOM，单独提前预产 500 个入库备货，与最终铸件成品没有 1:1 比例绑定）。那在这家消失模工厂里，能不能也把「白模 + 粘涂」拆成一套子 BOM，主 BOM 只管「浇注 + 清理打磨」？</p><p>这个问题一旦把两个现场并排对比，分界线其实非常锋利：<strong>这里的白模与最终浇注铸件永远保持严格的 1:1 绑定关系——生产一个定制白模，最终只对应浇注一件同订单成品，既不通用备库，也不会拆卖给别的订单。</strong></p><p>制造系统建模里有一条不能模糊的硬边界：</p><ul><li><strong>BOM 套子 BOM 解决的是「物料与库存解耦」</strong>：子件是通用半成品，可脱离具体销售订单预产入库、多单领用、按安全库存补货、独立核算成本，与父成品<strong>非 1:1 绑定</strong>；</li><li><strong>排程与下发分段解决的是「生产节奏解耦」</strong>：前后道永远 <strong>1:1 绑定同一张工单</strong>，前道完工刷完涂料晾干后直接原地等待装箱浇注，不进出仓库做通用备库，唯一的差异只是<strong>前后道排程与下发节奏不同</strong>。</li></ul><p>如果为了解决“前段无限产能倒排、中段有限产能凑炉”的排程差异，强行用「子 BOM」去切开一条 1:1 工艺，系统会立刻背上四个沉重的工程后遗症：</p><ol><li><strong>物料与 BOM 主数据直接翻倍</strong>：车间有 500 个铸件产品，就必须凭空多建 500 个“XX 白模半成品物料编码”和 500 套“白模子 BOM”，工艺变更时双倍维护。</li><li><strong>订单进度被物理割裂</strong>：原本 1 张销售订单对应 1 张生产工单，拆成子 BOM 后变成「白模子工单 + 浇注父工单」两张独立单据，计划员查齐套和交期进度必须跨单拼接。</li><li><strong>改量、取消、换版成为对账噩梦</strong>：客户临时把 50 件改成 40 件、或者改交期&#x2F;升 BOM 版本，父子两张工单要靠复杂的跨单同步规则强行维持 1:1 数量守恒，任何一端已报工或已部分领料都会迅速导致错账。</li><li><strong>现场被迫多做“假入库 &#x2F; 假领料”</strong>：白模烘干后就在车间缓冲架上等装箱，根本不进半成品仓。拆成子 BOM 后，要么逼着工人每次多扫一道“虚拟入库 + 虚拟领料”，要么给系统打满“虚拟半成品跳过入库”的特例补丁。</li></ol><p>因此第一次关键决策非常明确：<strong>坚决不为了排程节奏差异去污染 BOM 结构，1:1 场景必须坚持「单 BOM + 分段预排与下发」</strong>；只有真正具备通用备库属性的非 1:1 砂芯&#x2F;毛坯，才走正宗的「BOM 套子 BOM」。</p><p>在否掉方案 1（子 BOM）后，我们对比了方案 2（单 BOM 纯手工选工序下发）和方案 3（单 BOM + 排程策略分段：白模&#x2F;粘涂按「交期 − 缓冲期」倒排，浇注进凑炉池合批，后道随炉顺排），并做了一个两张同材质 <code>QT450</code> 工单的甘特沙盘，验证不同凑炉日期（<code>D5</code> 提前凑炉触发前道未齐、<code>D6</code> 正常凑炉全通过、<code>D7</code> 延迟凑炉触发超交期）下的约束校验逻辑：</p><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 5：</strong>BOM 套子 BOM vs 单 BOM 分段下发对照 + QT450 凑炉日期约束沙盘（点击 D5/D6/D7 试调）</span>    <a href="/demos/work-order-segmented-dispatch/bom-vs-stage-dispatch-decision-05.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/bom-vs-stage-dispatch-decision-05.html" title="BOM套子BOM与分段下发决策对照" loading="lazy" style="width:100%;height:clamp(620px,78vh,860px);border:0;display:block;background:#f8fafc;"></iframe></div><p>到这里，单 BOM 方向已经彻底立住。但方案 3 刚一提出「白模倒排 + 浇注凑炉 + 后道顺排」，立刻迎来了第二次尖锐拷问。</p><hr><h2 id="3-第二次思维转折：如果不同工厂的瓶颈不在浇注怎么办？"><a href="#3-第二次思维转折：如果不同工厂的瓶颈不在浇注怎么办？" class="headerlink" title="3. 第二次思维转折：如果不同工厂的瓶颈不在浇注怎么办？"></a>3. 第二次思维转折：如果不同工厂的瓶颈不在浇注怎么办？</h2><p>压力测试直接切中泛化性要害：</p><blockquote><p>“这套分段是不是相当于把造型&#x2F;白模和浇注人为写死成了一个固定切分点？如果 A 厂瓶颈是浇注，B 厂瓶颈是制模，C 厂瓶颈是抛丸，D 厂是热处理和打磨双瓶颈，换一家客户岂不是立刻失效？”</p></blockquote><p>确实，任何在代码里写死工序名称或固定前两道切一刀的设计，本质上都是在给单一客户做一次性定制。</p><p>为了验证泛化能力，这一轮推演引入了 TOC（约束理论）中「鼓-缓冲-绳」的抽象思路，把硬编码切点替换成<strong>资源属性驱动的动态切分</strong>：</p><ul><li>不在几百套产品 BOM 里逐个配置分段，而是在<strong>工位组</strong>这一资源维度标记两类状态：<ul><li>默认：<code>非瓶颈 / 自动排程</code>（视为无限产能，按交期倒排或随前道顺排）；</li><li>可选：<code>瓶颈 / 人工编排</code>（有限产能 &#x2F; 合批凑炉 &#x2F; 装炉）。</li></ul></li><li>当系统遍历任意一张工单的工艺链时，<strong>遇到标记为瓶颈的节点就自动切出一个断点</strong>，零硬编码适配全部工厂拓扑：<ul><li><strong>E 厂（0 瓶颈）</strong>：无断点，自动退化为「整单按交期一键倒排下发」；</li><li><strong>A 厂（浇注在中间）</strong>：<code>[白模 → 粘涂]</code> 前段倒排 ｜ <code>🔥 浇注</code> 凑炉池 ｜ <code>[抛丸 → 热处理 → 打磨]</code> 后段顺排；</li><li><strong>B 厂（制模在最前）</strong>：<code>🔥 制模</code> 先排 ｜ 其余全流程随制模日期自动顺排；</li><li><strong>C 厂（抛丸靠后）</strong>：<code>[白模 → 粘涂 → 浇注]</code> 先倒排 ｜ <code>🔥 抛丸</code> 瓶颈池 ｜ <code>[热处理 → 打磨]</code> 顺排；</li><li><strong>D 厂（热处理 + 打磨双瓶颈）</strong>：自动切出多段与中间衔接段。</li></ul></li></ul><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><code class="hljs text">computeSegments(routeOps, bottleneckSet):<br>  segments = [], buffer = [], seenBottleneck = false<br>  for op in routeOps:<br>    if op in bottleneckSet:<br>      if buffer not empty:<br>        segments.push(AutoSegment(position = seenBottleneck ? &quot;between&quot; : &quot;before&quot;, ops = buffer))<br>        buffer = []<br>      segments.push(BottleneckSegment(op))<br>      seenBottleneck = true<br>    else:<br>      buffer.push(op)<br>  if buffer not empty:<br>    segments.push(AutoSegment(position = seenBottleneck ? &quot;after&quot; : &quot;all&quot;, ops = buffer))<br>  return segments<br></code></pre></td></tr></table></figure><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 6：</strong>工位组瓶颈属性驱动的动态分段推演（可切换 A~E 五厂预设或直接点击任意节点）</span>    <a href="/demos/work-order-segmented-dispatch/dynamic-bottleneck-segments-06.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dynamic-bottleneck-segments-06.html" title="配置驱动的动态分段模型" loading="lazy" style="width:100%;height:clamp(540px,72vh,760px);border:0;display:block;background:#f8fafc;"></iframe></div><p>表面上看，这个模型已经足够优雅：配置落在工位组主数据上，全厂几百套 BOM 一次生效，任意位置、任意数量的瓶颈都能自动推导分段。然而，就在方案似乎已经完备的时刻，整场讨论中最具含金量的第三次质疑出现了。</p><hr><h2 id="4-第三次思维转折：警惕「人工静态瓶颈」的长期架构债"><a href="#4-第三次思维转折：警惕「人工静态瓶颈」的长期架构债" class="headerlink" title="4. 第三次思维转折：警惕「人工静态瓶颈」的长期架构债"></a>4. 第三次思维转折：警惕「人工静态瓶颈」的长期架构债</h2><p>这一轮的四个连环追问，直接把“动态分段模型”推到了未来 1~2 年的演进视角下审视：</p><ol><li>当前人工指定哪些机器组或工位组是“瓶颈”，本质上是不是为了当前手工排产阶段的<strong>临时脚手架</strong>？</li><li>未来系统引入有限产能智能自动排产（APS）后，“瓶颈”会随订单结构、材质配比动态漂移（这个月大件多制模紧，下个月厚壁件多热处理紧），必然由算法实时计算识别，不再由人定义，对吗？</li><li>今天引入“瓶颈工序”这个概念，是不是完全只为了解决当前分段预排与下发的需求？</li><li>如果今天在核心主表里种下了 <code>isBottleneck</code> 字段，未来上线 APS 之后，<strong>这套“手工制造瓶颈”的机制该如何干净地隐退？</strong></li></ol><p>这四个问题直接戳破了刚才那个优雅方案里的隐蔽陷阱：<strong>把一个运行态动态事实（哪台设备当前是瓶颈），错建成了领域模型里的静态主数据（<code>machine_group.is_bottleneck = true</code>）</strong>。一旦把这个概念写进资源表、写进分段算法、写进前端文案，将来接入有限产能 APS 时，系统里就会同时存在“算法算出来的真瓶颈”和“人手工勾出来的假瓶颈”，业务语义互相打架，想删又牵扯历史配置和旧页面。</p><p>解开这个死结的办法，是<strong>严格切分「永久资产」与「过渡期脚手架」</strong>，从第一天起就不在核心领域模型里引入 <code>isBottleneck</code>：</p><h3 id="1-什么是永久资产（未来上线-APS-也永远不会退场）？"><a href="#1-什么是永久资产（未来上线-APS-也永远不会退场）？" class="headerlink" title="1. 什么是永久资产（未来上线 APS 也永远不会退场）？"></a>1. 什么是永久资产（未来上线 APS 也永远不会退场）？</h3><p><strong>「单 BOM + 任意范围分段预排与下发」（<code>ScopedScheduleDispatch</code>）是永久资产。</strong> 原因很简单：哪怕未来 APS 已经具备了完整工时定额、设备日历与炉容约束，一键把未来两周的全流程任务全部算完，APS 产出的依然是<strong>预排草稿</strong>。车间现场绝不会在周一早上把两周后的清理、打磨、机加任务一次性推送到工位终端。计划员依然需要按日期、按工位组、按工单工序分段，把未来 1~2 天要干的草稿转成正式工位任务。因此分段下发本身不是过渡方案，而是制造执行的长期底座。</p><h3 id="2-过渡期脚手架怎么设计才能零债务退场？"><a href="#2-过渡期脚手架怎么设计才能零债务退场？" class="headerlink" title="2. 过渡期脚手架怎么设计才能零债务退场？"></a>2. 过渡期脚手架怎么设计才能零债务退场？</h3><p>为了不污染核心主数据，对比了两种完全不出现“瓶颈”一词的隔离写法：</p><table><thead><tr><th align="left">隔离做法</th><th align="left">当前阶段形态</th><th align="left">未来接入有限产能 APS 后的演进 &#x2F; 退场方式</th><th align="left">对核心领域模型侵入</th></tr></thead><tbody><tr><td align="left"><strong>做法 A（最轻 · 零领域债，最终采纳）</strong><br>仅新增「常用下发组 &#x2F; 常用工位组（快捷勾选组合 Preset）」</td><td align="left">工厂按自己习惯保存 2~3 个快捷筛选组合（如：<code>白模+粘涂</code>、<code>浇注及后续全部</code>），在预排和下发入口点击即可自动勾选对应工序</td><td align="left">它本质只是查询&#x2F;操作层的<strong>快捷筛选收藏夹</strong>；APS 上线后可直接保留作快捷下发过滤组，或随时停用删除，<strong>零重构成本</strong></td><td align="left"><strong>0 侵入</strong>（不改工位组与 BOM 主表语义）</td></tr><tr><td align="left"><strong>做法 B（平滑演进备选）</strong><br>字段不叫 <code>isBottleneck</code>，而叫「排程接入方式 <code>schedulingMode</code>」</td><td align="left">当前仅 2 个枚举：<code>AUTO_BACKWARD</code>（无限产能倒排）、<code>MANUAL</code>（跳过倒排、人工凑炉）</td><td align="left">APS 上线后自然扩展第 3 个枚举 <code>APS_FINITE</code>（交给智能排产引擎）；工厂切换后原有 <code>MANUAL</code> 自动隐退，动态瓶颈由 APS 实时计算展示</td><td align="left">低（仅排程策略枚举扩展）</td></tr></tbody></table><p>最终团队果断选择了最轻、最干净的<strong>做法 A</strong>，并叠加前面交互原型对比中维护成本最低的<strong>方案 A（统一工作台）</strong>：</p><ul><li><strong>不建“人工瓶颈”主数据</strong>，彻底把“瓶颈识别”留给未来的 APS；</li><li><strong>新增轻量的常用快捷分组配置</strong>（工位组映射工序），在「预排程」与「下发任务」两个入口统一消费；</li><li>回到这家消失模铸造厂的日常操作，高频动作收敛到极简的<strong>两次点击</strong>：<ol><li><strong>点击 1</strong>：预排 &#x2F; 下发「白模 + 粘涂」；</li><li><strong>点击 2</strong>：预排 &#x2F; 下发「浇注及后续全部工序」。</li></ol></li></ul><hr><h2 id="5-最终落地形态与四重防漏排护栏"><a href="#5-最终落地形态与四重防漏排护栏" class="headerlink" title="5. 最终落地形态与四重防漏排护栏"></a>5. 最终落地形态与四重防漏排护栏</h2><p>收敛到“做法 A + 方案 A 两次点击”后，现场落地前还必须过最后一关——<strong>防御性拷问</strong>：</p><blockquote><p>“如果计划员平时只点快捷按钮排「白模 + 粘涂」，会不会漏考虑其他工位？怎么从系统机制上规避或直接拒绝这类漏排&#x2F;漏发？”</p></blockquote><p>答案很明确：如果前端只是机械执行 <code>WHERE machine_group_id IN (&#39;白模组&#39;, &#39;粘涂组&#39;)</code>，确实会暴露出 <strong>4 类隐蔽且致命的漏排风险</strong>。因此方案 A 的最终落地版，把以下<strong>四重防漏护栏</strong>直接内嵌进了快捷组与后端统一校验链路中：</p><table><thead><tr><th align="left">潜在遗漏场景</th><th align="left">真实制造现场为什么会漏</th><th align="left">规避 &#x2F; 硬拒绝护栏</th></tr></thead><tbody><tr><td align="left"><strong>1. 前道或中间夹杂其他工位</strong><br>（最危险 · 跳步断层）</td><td align="left">① 误操作只勾「粘涂」漏了「白模」；<br>② 某特殊复杂件在 <code>白模 → 粘涂</code> 中间多插了一道 <code>修模烘干（修模组）</code>，而 <code>修模组</code> 不在快捷组名单里</td><td align="left"><strong>护栏 1：前道闭包自动补全 + 422 强拦截</strong><br>复现并前端化现有 <code>TaskCascade</code> &#x2F; <code>validateScopedCoverage</code> 逻辑：命中某工序时沿工艺树向上遍历全部未完成前道，默认自动连带勾选并标橙色 <code>⚠ 依赖自动带出（不在本组）</code>；若人工强行取消前道，前端置红禁灰确认按钮，后端同步返回 <code>422</code> 硬拒绝，绝不允许跳步</td></tr><tr><td align="left"><strong>2. 后段“漏尾” &#x2F; 新工位组忘加进组</strong><br>（最隐蔽 · 漏排尾道）</td><td align="left">半年后车间新添了 <code>热处理组</code> 或 <code>机加组</code> 并配进新 BOM，但没人记得去改第 2 个常用组名单；计划员点完两组以为全排完了，尾道被静默遗漏</td><td align="left"><strong>护栏 2：第 2 组采用「剩余全部工序」补集兜底语义</strong><br>快捷分组支持两种类型：<code>EXPLICIT_GROUPS</code>（指定工位组集合）与 <code>REMAINING_ALL</code>（剩余全部未排&#x2F;未发工序补集）。「浇注及后续全部」不死绑静态名单，无论未来新增多少后道工位组，一键从数学补集上 100% 兜底扫清</td></tr><tr><td align="left"><strong>3. 并行支线漏排</strong><br>（多分支汇合 · 缺件卡壳）</td><td align="left">某带芯叶轮工单存在并行支线 <code>制芯（制芯组）</code>，与 <code>白模 → 粘涂</code> 共同作为 <code>浇注</code> 的前道；点第 1 组时 <code>制芯</code> 不在粘涂的前道链上，容易被忘掉直到浇注前才发现缺芯</td><td align="left"><strong>护栏 3：并行支线显式提醒 + 汇合点硬兜底</strong><br>在点选第 1 组时，扫描命中工单是否存在尚未覆盖的并行前道支线，在工单卡片顶部给出蓝色提示条与 <code>+ 顺带勾选</code> 快捷按钮；即使阶段 1 暂未勾选，到了阶段 2 勾选 <code>浇注</code> 时，护栏 1 的前道闭包也会把 <code>制芯</code> 强制拉出，绝不缺芯浇注</td></tr><tr><td align="left"><strong>4. 视觉盲区与同工位组跨工序复用</strong><br>（全局失察 &#x2F; 误勾后道）</td><td align="left">① 计划员不知道厂里还有工位组从未归入自定义快捷组；<br>② 某工位组既做前道修整又做后道打磨，只按工位组名筛选会误把后道一起勾进来</td><td align="left"><strong>护栏 4：覆盖率体检 + 进度分母 + 组内可选限定工序</strong><br>① 顶部常驻覆盖率体检提示未归组工位组；<br>② 每张工单卡片显式展示 <code>已完 X · 本次 Y / 共 N 道</code> 进度分母，右侧显示整批剩余未处理道数；<br>③ 快捷组默认按工位组映射工序，同时支持组内可选限定工序及工单条上单道工序手工微调</td></tr></tbody></table><p>数据结构上，这套设计对原有核心表几乎零侵入——只增加一张轻量的快捷分组配置表，同时为 <code>ScopedScheduleDispatch</code> 和预排入口 <code>saveTaskSchedule</code> 复用同一套过滤与前道闭包校验规则：</p><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><code class="hljs text">DispatchPresetGroup &#123;<br>  id:           SnowflakeId<br>  factoryId:    Long<br>  name:         String          // 如 &quot;白模 + 粘涂&quot; / &quot;浇注及后续全部&quot;<br>  mode:         EXPLICIT_GROUPS | REMAINING_ALL<br>  groupRules: [                 // 仅 EXPLICIT_GROUPS 时生效<br>    &#123; machineGroupId: Long, optionalProcessIds?: Long[] &#125;<br>  ]<br>  sortOrder:    Int<br>&#125;<br></code></pre></td></tr></table></figure><p>下面这套最终细化版原型放进了 3 张极具代表性的测试工单——标准 5 道工艺件（<code>WO-1205-01</code>）、中间夹杂非本组 <code>修模烘干</code> 且尾部新增 <code>热处理</code> 的复杂件（<code>WO-1205-02</code>）、以及带并行支线 <code>制芯</code> 汇入 <code>浇注</code> 的带芯叶轮（<code>WO-1205-03</code>）。可以直接在顶部切换 <strong>「① 预排程模式 &#x2F; ② 下发任务模式」</strong>，并依次点击三个快捷按钮，完整体验自动补全、补集兜底、并行提醒与漏前道硬拦截的效果：</p><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互原型 7（最终收口版）：</strong>做法 A + 方案 A 双步快捷预排/下发与四重防漏护栏（可点击测试误操作拦截）</span>    <a href="/demos/work-order-segmented-dispatch/dispatch-plan-a-presets-07.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>  </div>  <iframe src="/demos/work-order-segmented-dispatch/dispatch-plan-a-presets-07.html" title="方案 A 细化版：双步快捷预排下发与四重防漏护栏" loading="lazy" style="width:100%;height:clamp(600px,78vh,860px);border:0;display:block;background:#f8fafc;"></iframe></div><hr><h2 id="6-四次思维演进总览与待拍板工程边界"><a href="#6-四次思维演进总览与待拍板工程边界" class="headerlink" title="6. 四次思维演进总览与待拍板工程边界"></a>6. 四次思维演进总览与待拍板工程边界</h2><p>把整场讨论的起承转合拉成一张表，可以很直观地看到方案是如何一步步做减法、把复杂度从核心领域模型剥离出去的：</p><table><thead><tr><th align="left">演进阶段</th><th align="left">初始设想 &#x2F; 触发问题</th><th align="left">暴露的深层矛盾</th><th align="left">关键思维转换与收敛结果</th><th align="left">沉淀资产 vs 舍弃包袱</th></tr></thead><tbody><tr><td align="left"><strong>阶段 1：多维聚合定调</strong></td><td align="left">新增按工序、按机器组下发，担心不同工厂页面把后端写乱</td><td align="left">按工序名跨单聚合易受改名&#x2F;循环工序干扰；按组发不加日期窗易过载</td><td align="left"><strong>前端可按厂定制聚合壳子，后端坚守单一 <code>DispatchScope</code> 流水线</strong>；优先落地「工单选工序」与「工位组 + 日期窗」</td><td align="left"><strong>沉淀</strong>：统一 <code>ScopedScheduleDispatch</code> 契约与三套视觉原型参照</td></tr><tr><td align="left"><strong>阶段 2：BOM 边界辨析</strong></td><td align="left">消失模白模倒排、浇注凑炉，纠结是否借用“BOM 套子 BOM”</td><td align="left">1:1 工艺硬拆子 BOM 会导致主数据翻倍、工单割裂、改单错账、假入库领料</td><td align="left">划清 <strong>BOM（物料&#x2F;库存解耦，非 1:1 备库）</strong> 与 <strong>分段下发（生产节奏解耦，1:1 绑定）</strong> 的职责边界</td><td align="left"><strong>沉淀</strong>：单 BOM 路线彻底锁死<br><strong>舍弃</strong>：用子 BOM 解 1:1 排程</td></tr><tr><td align="left"><strong>阶段 3：泛化性压测</strong></td><td align="left">按白模&#x2F;浇注切段，被质疑“换厂瓶颈在制模&#x2F;抛丸&#x2F;热处理怎么办”</td><td align="left">写死工序名或固定前 N 道无法跨厂泛化</td><td align="left">改由资源维度动态切分断点，0 瓶颈自动退化整单倒排，多瓶颈自适应切段</td><td align="left"><strong>验证</strong>：明确了任意位置分段推演逻辑与例外手工覆盖原则</td></tr><tr><td align="left"><strong>阶段 4：去债务收口</strong></td><td align="left">追问“人工指定瓶颈是不是临时脚手架？未来上 APS 怎么隐退？”</td><td align="left">把动态运行态瓶颈错建成静态主数据 <code>isBottleneck</code>，会与未来 APS 语义打架</td><td align="left">严格隔离<strong>永久底座（分段下发）</strong>与<strong>零债脚手架（常用快捷分组 Preset）</strong>，配齐四重防漏护栏</td><td align="left"><strong>沉淀</strong>：做法 A + 方案 A 统一工作台<br><strong>舍弃</strong>：核心表 <code>isBottleneck</code> 字段</td></tr></tbody></table><h3 id="维护成本与开发前待敲定的两个轻量边界"><a href="#维护成本与开发前待敲定的两个轻量边界" class="headerlink" title="维护成本与开发前待敲定的两个轻量边界"></a>维护成本与开发前待敲定的两个轻量边界</h3><p>整体落地的维护成本集中在两处：一是后端 <code>ScopedScheduleDispatch</code> 需要把 <code>DispatchScope</code> 扩展到 <code>partIds</code>、<code>machineGroupIds</code> 与 <code>dateRange</code>，并把前道闭包校验同步复用至预排入口；二是前端方案 A 工作台需要在单张工单卡片上实时计算前道依赖闭包、并行支线提示和进度分母。由于没有修改 BOM 结构，也没有往工位组主表塞入排程&#x2F;瓶颈语义，对既有单工单主链路和未来 APS 接入几乎没有历史负担。</p><p>在拆解具体接口与数据库迁移脚本前，还有两个产品交互口径待最终拍板：</p><ol><li><strong>配置复用粒度</strong>：「常用工位组（预排用）」与「常用下发组（下发用）」默认建议共用同一份 <code>DispatchPresetGroup</code> 配置，避免工厂维护两套一模一样的分组名单；仅当确认存在同一工厂“预排切法”与“下发切法”长期不同的场景时，再增加 <code>usageScope</code> 区分。</li><li><strong>命中中间非本组前道时的默认动作</strong>：例如点击「白模 + 粘涂」时遇到中间夹杂 <code>修模烘干（修模组）</code> 的特殊工单，默认采取<strong>自动连带勾选并橙色高亮提示</strong>（操作流畅、不打断批处理），还是采取<strong>直接阻断报错、强制用户先补勾或改组配置</strong>，可根据目标车间的防呆严格度二选一。</li></ol>]]></content>
+    
+    
+    <categories>
+      
+      <category>制造系统</category>
+      
+      <category>APS设计</category>
+      
+    </categories>
+    
+    
+    <tags>
+      
+      <tag>架构设计</tag>
+      
+      <tag>APS</tag>
+      
+      <tag>MES</tag>
+      
+      <tag>BOM</tag>
+      
+      <tag>工单下发</tag>
+      
+      <tag>排程架构</tag>
+      
+    </tags>
+    
+  </entry>
+  
+  
+  
+  <entry>
     <title>制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计</title>
     <link href="/2026/12/04/sub-bom-nested-consolidated-batch-job/"/>
     <url>/2026/12/04/sub-bom-nested-consolidated-batch-job/</url>
@@ -269,9 +306,9 @@
       
       <tag>AI Tool</tag>
       
-      <tag>Spring MVC</tag>
-      
       <tag>Swagger</tag>
+      
+      <tag>Spring MVC</tag>
       
     </tags>
     
@@ -452,11 +489,11 @@
       
       <tag>Codex</tag>
       
-      <tag>Sub-agent</tag>
-      
       <tag>ERP</tag>
       
       <tag>架构设计</tag>
+      
+      <tag>Sub-agent</tag>
       
     </tags>
     
@@ -553,11 +590,11 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>Tool Calling</tag>
+      <tag>Java</tag>
       
       <tag>MCP</tag>
       
-      <tag>Java</tag>
+      <tag>Tool Calling</tag>
       
       <tag>架构设计</tag>
       
@@ -939,9 +976,9 @@
       
       <tag>产品设计</tag>
       
-      <tag>ERP</tag>
-      
       <tag>UX</tag>
+      
+      <tag>ERP</tag>
       
       <tag>工业软件</tag>
       
@@ -1142,9 +1179,9 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>Agent</tag>
-      
       <tag>开发回顾</tag>
+      
+      <tag>Agent</tag>
       
       <tag>LLM-wiki</tag>
       
@@ -1175,9 +1212,9 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>Agent</tag>
-      
       <tag>开发回顾</tag>
+      
+      <tag>Agent</tag>
       
       <tag>LLM-wiki</tag>
       
@@ -1210,9 +1247,9 @@
       
       <tag>Agent</tag>
       
-      <tag>架构设计</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>架构设计</tag>
       
       <tag>LLM-wiki</tag>
       
@@ -1384,9 +1421,9 @@
     
     <tags>
       
-      <tag>Python</tag>
-      
       <tag>FastAPI</tag>
+      
+      <tag>Python</tag>
       
       <tag>React</tag>
       
@@ -1522,13 +1559,13 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>Agent</tag>
-      
       <tag>开发回顾</tag>
       
-      <tag>Dify</tag>
+      <tag>Agent</tag>
       
       <tag>RAG</tag>
+      
+      <tag>Dify</tag>
       
     </tags>
     
@@ -1596,11 +1633,11 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>架构评审</tag>
+      <tag>Python</tag>
       
       <tag>MCP</tag>
       
-      <tag>Python</tag>
+      <tag>架构评审</tag>
       
       <tag>LLM</tag>
       
@@ -1701,9 +1738,9 @@
       
       <tag>Function Calling</tag>
       
-      <tag>Tool Calling</tag>
-      
       <tag>MCP</tag>
+      
+      <tag>Tool Calling</tag>
       
       <tag>架构设计</tag>
       
@@ -1736,9 +1773,9 @@
       
       <tag>Python</tag>
       
-      <tag>Dify</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>Dify</tag>
       
       <tag>DashScope</tag>
       
@@ -1769,9 +1806,9 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>MCP</tag>
-      
       <tag>Java</tag>
+      
+      <tag>MCP</tag>
       
       <tag>Sa-Token</tag>
       
@@ -1878,9 +1915,9 @@
       
       <tag>AI</tag>
       
-      <tag>知识库</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>知识库</tag>
       
     </tags>
     
@@ -1911,13 +1948,13 @@
       
       <tag>Java</tag>
       
+      <tag>AI</tag>
+      
       <tag>日志</tag>
       
       <tag>Logback</tag>
       
       <tag>MDC</tag>
-      
-      <tag>AI</tag>
       
     </tags>
     
@@ -2018,9 +2055,9 @@
       
       <tag>Function Calling</tag>
       
-      <tag>Tool Calling</tag>
-      
       <tag>MCP</tag>
+      
+      <tag>Tool Calling</tag>
       
       <tag>JSON Schema</tag>
       
@@ -2086,9 +2123,9 @@
       
       <tag>Function Calling</tag>
       
-      <tag>DeepSeek</tag>
-      
       <tag>Qwen</tag>
+      
+      <tag>DeepSeek</tag>
       
       <tag>JSON Schema</tag>
       
@@ -2129,11 +2166,11 @@
       
       <tag>LangGraph</tag>
       
-      <tag>FastAPI</tag>
-      
       <tag>Security</tag>
       
       <tag>Prompt Injection</tag>
+      
+      <tag>FastAPI</tag>
       
     </tags>
     
@@ -2610,13 +2647,13 @@
       
       <tag>工程复盘</tag>
       
-      <tag>MCP</tag>
-      
       <tag>FastAPI</tag>
       
-      <tag>Guardrails</tag>
+      <tag>MCP</tag>
       
       <tag>Memory</tag>
+      
+      <tag>Guardrails</tag>
       
       <tag>Prompt Engineering</tag>
       
@@ -2690,9 +2727,9 @@
       
       <tag>Prompt Injection</tag>
       
-      <tag>Guardrails</tag>
-      
       <tag>Memory</tag>
+      
+      <tag>Guardrails</tag>
       
     </tags>
     
@@ -2723,11 +2760,11 @@
       
       <tag>OpenClaw</tag>
       
-      <tag>Memory</tag>
-      
       <tag>AI Orchestrator</tag>
       
       <tag>Tool Guardrails</tag>
+      
+      <tag>Memory</tag>
       
     </tags>
     
@@ -2781,13 +2818,13 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>Python</tag>
+      <tag>FastAPI</tag>
       
       <tag>AI网关</tag>
       
       <tag>Java</tag>
       
-      <tag>FastAPI</tag>
+      <tag>Python</tag>
       
       <tag>鉴权</tag>
       
@@ -2882,9 +2919,9 @@
     
     <tags>
       
-      <tag>Python</tag>
-      
       <tag>FastAPI</tag>
+      
+      <tag>Python</tag>
       
       <tag>调试</tag>
       
@@ -2919,9 +2956,9 @@
       
       <tag>ReAct</tag>
       
-      <tag>MCP</tag>
-      
       <tag>FastAPI</tag>
+      
+      <tag>MCP</tag>
       
       <tag>Qwen</tag>
       
@@ -3026,11 +3063,11 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>MCP</tag>
+      <tag>Java</tag>
       
       <tag>Python</tag>
       
-      <tag>Java</tag>
+      <tag>MCP</tag>
       
       <tag>里程碑</tag>
       
@@ -3168,15 +3205,15 @@
       
       <tag>MCP</tag>
       
-      <tag>架构设计</tag>
-      
-      <tag>Dify</tag>
-      
-      <tag>知识库</tag>
+      <tag>AI工程</tag>
       
       <tag>RAG</tag>
       
-      <tag>AI工程</tag>
+      <tag>Dify</tag>
+      
+      <tag>架构设计</tag>
+      
+      <tag>知识库</tag>
       
     </tags>
     
@@ -3203,9 +3240,9 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>MCP</tag>
-      
       <tag>Java</tag>
+      
+      <tag>MCP</tag>
       
       <tag>AI工程</tag>
       
@@ -3279,15 +3316,15 @@
       
       <tag>AI工作日志</tag>
       
-      <tag>MCP</tag>
+      <tag>Java</tag>
       
       <tag>Python</tag>
       
-      <tag>Java</tag>
-      
-      <tag>架构设计</tag>
+      <tag>MCP</tag>
       
       <tag>AI工程</tag>
+      
+      <tag>架构设计</tag>
       
     </tags>
     

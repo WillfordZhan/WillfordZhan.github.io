@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方案 B · 工厂专属定制下发页 + 通用下发确认底座</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1020px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .factory-switcher { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .factory-switcher { grid-template-columns: 1fr; } }
+  .f-card {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 10px;
+    padding: 10px 12px; background: var(--card, #ffffff); cursor: pointer;
+    transition: all 0.14s;
+  }
+  .f-card:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .f-card.active {
+    border-color: var(--primary, #2563eb);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #2563eb) 18%, transparent);
+  }
+  .f-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+  .f-tag { font-size: 10.5px; font-weight: 700; color: var(--primary, #2563eb); }
+  .f-name { font-weight: 700; font-size: 13px; }
+  .f-sub { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+
+  /* Mock Custom Page Frame */
+  .page-frame {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    background: var(--card, #ffffff);
+    overflow: hidden;
+  }
+  .page-bar {
+    padding: 11px 16px; background: var(--muted, #f8fafc);
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  .route-pill {
+    font-family: var(--font-mono, monospace); font-size: 11px;
+    padding: 2px 8px; border-radius: 5px;
+    background: var(--background, #ffffff); border: 1px solid var(--border, #e2e8f0);
+    color: var(--muted-foreground, #64748b);
+  }
+  .page-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  /* Factory 1: Pipeline Cutpoint */
+  .pipe-row {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 12px 14px;
+    background: var(--background, #ffffff);
+  }
+  .pipe-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 6px; }
+  .pipe-title { font-weight: 700; font-size: 13px; }
+  .cut-controls { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .track { display: flex; align-items: center; gap: 0; overflow-x: auto; padding-bottom: 4px; }
+  .stage {
+    flex: 1; min-width: 115px; border: 1.5px solid var(--border, #e2e8f0); border-radius: 8px;
+    padding: 8px 10px; background: var(--card, #ffffff); cursor: pointer; position: relative;
+    transition: all 0.14s;
+  }
+  .stage.sent { background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.4); }
+  .stage.pick { background: color-mix(in srgb, var(--primary, #2563eb) 10%, var(--card, #ffffff)); border-color: var(--primary, #2563eb); }
+  .stage.hold { border-style: dashed; opacity: 0.72; }
+  .stage-link { width: 22px; height: 2px; background: var(--border, #cbd5e1); flex-shrink: 0; position: relative; }
+  .stage-link.cut { background: transparent; }
+  .stage-link.cut::after {
+    content: "✂"; position: absolute; top: -9px; left: 4px;
+    font-size: 12px; color: var(--primary, #2563eb);
+  }
+  .st-name { font-weight: 700; font-size: 12.5px; }
+  .st-meta { font-size: 11px; color: var(--muted-foreground, #64748b); margin-top: 2px; }
+  .st-badge { font-size: 10px; font-weight: 700; margin-top: 4px; display: inline-block; }
+
+  /* Factory 2: Machine Group Kanban */
+  .kanban { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 780px) { .kanban { grid-template-columns: repeat(2, 1fr); } }
+  .col {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 10px; padding: 10px;
+    background: var(--background, #ffffff); cursor: pointer; transition: all 0.14s;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .col.active { border-color: var(--primary, #2563eb); background: color-mix(in srgb, var(--primary, #2563eb) 5%, var(--card, #ffffff)); }
+  .col-head { display: flex; justify-content: space-between; align-items: center; }
+  .col-name { font-weight: 700; font-size: 13px; }
+  .load-bar { height: 5px; border-radius: 99px; background: var(--muted, #e2e8f0); overflow: hidden; }
+  .load-fill { height: 100%; background: var(--primary, #2563eb); border-radius: 99px; }
+  .task-chip {
+    font-size: 11px; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--card, #ffffff);
+  }
+
+  /* Factory 3: Day Strip */
+  .day-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 680px) { .day-strip { grid-template-columns: 1fr; } }
+  .day-card {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 10px; padding: 12px;
+    background: var(--background, #ffffff); cursor: pointer;
+  }
+  .day-card.active { border-color: var(--primary, #2563eb); background: color-mix(in srgb, var(--primary, #2563eb) 6%, var(--card, #ffffff)); }
+
+  /* Shared Footer Bar (Common Component) */
+  .shared-footer {
+    padding: 12px 16px;
+    background: var(--muted, #f8fafc);
+    border-top: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  .shared-badge {
+    font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    background: rgba(16, 185, 129, 0.14); color: #059669; font-weight: 700;
+  }
+  .btn-primary {
+    border: none; border-radius: 7px; padding: 8px 14px; font-weight: 700; font-size: 12.5px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); cursor: pointer;
+  }
+  .drawer {
+    margin: 0 16px 14px; padding: 12px 14px; border-radius: 9px;
+    border: 1.5px solid var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 5%, var(--card, #ffffff));
+    display: none; flex-direction: column; gap: 8px;
+  }
+  .drawer.open { display: flex; }
+  .drawer-code {
+    font-family: var(--font-mono, monospace); font-size: 11px;
+    padding: 7px 9px; border-radius: 6px;
+    background: var(--card, #ffffff); border: 1px solid var(--border, #e2e8f0);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="factory-switcher" id="factorySwitch"></div>
+
+  <div class="page-frame">
+    <div class="page-bar">
+      <div>
+        <strong id="pageTitle"></strong>
+        <span id="pageHint" style="font-size:11.5px; color:var(--muted-foreground,#64748b); margin-left:8px;"></span>
+      </div>
+      <span class="route-pill" id="pageRoute"></span>
+    </div>
+
+    <div class="page-body" id="pageBody"></div>
+
+    <div class="drawer" id="confirmDrawer"></div>
+
+    <div class="shared-footer">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="shared-badge">通用底座组件 · CommonDispatchModal</span>
+        <span id="summaryText" style="font-size:12px;"></span>
+      </div>
+      <button class="btn-primary" id="btnPreview">预览队列并下发</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const FACTORIES = [
+  {
+    id: 'segmented',
+    tag: '定制页 1 · 分段生产型工厂',
+    name: '工单工序流水线截断页',
+    sub: '点击任意工序设定“本次下发至该道”，后道自动留待后续排程',
+    route: '/dispatch/segmented-work-order'
+  },
+  {
+    id: 'workshop',
+    tag: '定制页 2 · 工段自治型工厂',
+    name: '机器组 / 工位组看板下发页',
+    sub: '按班组工位组领单，先发前道造型/浇注组，机加组随后再发',
+    route: '/dispatch/machine-group-board'
+  },
+  {
+    id: 'daily',
+    tag: '定制页 3 · 日排日清型工厂',
+    name: '日计划时间轴下发页',
+    sub: '极简日计划视图，计划员每天点选日期一键发单给全厂',
+    route: '/dispatch/daily-release'
+  }
+];
+
+let curFactory = 'segmented';
+let cut1 = 3; // WO-01 cutpoint (1..5)
+let cut2 = 2; // WO-02 cutpoint (1..4)
+let selGroups = new Set(['造型组', '浇注组']);
+let selDay = '2026-12-05';
+let drawerOpen = false;
+
+const WO1 = [
+  { seq:1, name:'制芯', grp:'制芯组', date:'12-05', sent:true },
+  { seq:2, name:'造型', grp:'造型组', date:'12-05' },
+  { seq:3, name:'熔炼浇注', grp:'浇注组', date:'12-05' },
+  { seq:4, name:'清理打磨', grp:'后处理组', date:'12-06' },
+  { seq:5, name:'CNC精加', grp:'机加组', date:'暂不排', unscheduled:true }
+];
+const WO2 = [
+  { seq:1, name:'造型', grp:'造型组', date:'12-05' },
+  { seq:2, name:'熔炼浇注', grp:'浇注组', date:'12-06' },
+  { seq:3, name:'清理打磨', grp:'后处理组', date:'12-06' },
+  { seq:4, name:'热处理', grp:'热处理组', date:'暂不排', unscheduled:true }
+];
+
+const GROUPS = [
+  { name:'造型组', load:82, tasks:['WO-01 泵体铸件 · 造型 (12-05)', 'WO-02 阀体毛坯 · 造型 (12-05)'] },
+  { name:'浇注组', load:74, tasks:['WO-01 泵体铸件 · 浇注 (12-05)', 'WO-02 阀体毛坯 · 浇注 (12-06)'] },
+  { name:'后处理组', load:45, tasks:['WO-01 泵体铸件 · 清理 (12-06)', 'WO-02 阀体毛坯 · 清理 (12-06)'] },
+  { name:'机加组', load:15, tasks:['待前道毛坯完成后再排程'] }
+];
+
+function getScopePayload() {
+  if (curFactory === 'segmented') {
+    const p1 = WO1.filter(s => !s.sent && !s.unscheduled && s.seq <= cut1).map(s => `WO01-${s.name}`);
+    const p2 = WO2.filter(s => !s.sent && !s.unscheduled && s.seq <= cut2).map(s => `WO02-${s.name}`);
+    return { count: p1.length + p2.length, scope: { scope: 'work', workIds: ['WO-1204-01', 'WO-1204-02'], partIds: [...p1, ...p2] } };
+  }
+  if (curFactory === 'workshop') {
+    const cnt = GROUPS.filter(g => selGroups.has(g.name) && g.name !== '机加组').reduce((s, g) => s + g.tasks.length, 0);
+    return { count: cnt, scope: { scope: 'machineGroup', machineGroupIds: [...selGroups], dateRange: ['2026-12-05', '2026-12-06'] } };
+  }
+  const cnt = selDay === '2026-12-05' ? 3 : selDay === '2026-12-06' ? 3 : 0;
+  return { count: cnt, scope: { scope: 'day', executionDate: selDay } };
+}
+
+function renderSwitch() {
+  document.getElementById('factorySwitch').innerHTML = FACTORIES.map(f => `
+    <div class="f-card ${f.id===curFactory?'active':''}" data-fid="${f.id}">
+      <div class="f-top"><span class="f-tag">${f.tag}</span></div>
+      <div class="f-name">${f.name}</div>
+      <div class="f-sub">${f.sub}</div>
+    </div>
+  `).join('');
+  document.querySelectorAll('[data-fid]').forEach(el => el.onclick = () => {
+    curFactory = el.dataset.fid; drawerOpen = false; render();
+  });
+}
+
+function renderPipe(woCode, prod, steps, cutVal, onPick) {
+  return `
+    <div class="pipe-row">
+      <div class="pipe-head">
+        <span class="pipe-title">${woCode} · ${prod}</span>
+        <span class="cut-controls">点击任意工序设置截断点：当前下发至第 <strong>${cutVal}</strong> 道</span>
+      </div>
+      <div class="track">
+        ${steps.map((s, idx) => {
+          const cls = s.sent ? 'sent' : s.unscheduled ? 'hold' : s.seq <= cutVal ? 'pick' : 'hold';
+          const lbl = s.sent ? '✓ 已发任务' : s.unscheduled ? '◌ 暂不排程' : s.seq <= cutVal ? '● 本次下发' : '○ 留待后续';
+          return `
+            ${idx > 0 ? `<div class="stage-link ${steps[idx-1].seq === cutVal ? 'cut' : ''}"></div>` : ''}
+            <div class="stage ${cls}" data-pipe="${woCode}" data-seq="${s.seq}">
+              <div class="st-name">${s.seq}. ${s.name}</div>
+              <div class="st-meta">${s.grp} · ${s.date}</div>
+              <span class="st-badge" style="color:${cls==='sent'?'#059669':cls==='pick'?'var(--primary,#2563eb)':'var(--muted-foreground,#64748b)'}">${lbl}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  renderSwitch();
+  const f = FACTORIES.find(x => x.id === curFactory);
+  document.getElementById('pageTitle').textContent = `方案 B · ${f.name}`;
+  document.getElementById('pageHint').textContent = f.sub;
+  document.getElementById('pageRoute').textContent = f.route;
+
+  const body = document.getElementById('pageBody');
+  if (curFactory === 'segmented') {
+    body.innerHTML = renderPipe('WO-1204-01', '泵体铸件 (50件)', WO1, cut1)
+      + renderPipe('WO-1204-02', '阀体毛坯 (120件)', WO2, cut2);
+    body.querySelectorAll('[data-pipe]').forEach(el => el.onclick = () => {
+      const seq = Number(el.dataset.seq);
+      if (el.dataset.pipe === 'WO-1204-01' && seq <= 4 && seq >= 1) cut1 = seq;
+      if (el.dataset.pipe === 'WO-1204-02' && seq <= 3 && seq >= 1) cut2 = seq;
+      drawerOpen = false; render();
+    });
+  } else if (curFactory === 'workshop') {
+    body.innerHTML = `
+      <div class="kanban">
+        ${GROUPS.map(g => {
+          const on = selGroups.has(g.name);
+          return `
+            <div class="col ${on?'active':''}" data-g="${g.name}">
+              <div class="col-head">
+                <span class="col-name">${g.name}</span>
+                <input type="checkbox" ${on?'checked':''} tabindex="-1" />
+              </div>
+              <div style="font-size:11px; color:var(--muted-foreground,#64748b);">排产负荷 ${g.load}%</div>
+              <div class="load-bar"><div class="load-fill" style="width:${g.load}%"></div></div>
+              ${g.tasks.map(t => `<div class="task-chip">${t}</div>`).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    body.querySelectorAll('[data-g]').forEach(el => el.onclick = () => {
+      const g = el.dataset.g;
+      if (selGroups.has(g)) selGroups.delete(g); else selGroups.add(g);
+      drawerOpen = false; render();
+    });
+  } else {
+    const days = [
+      { d:'2026-12-05', label:'明天 · 周六', cnt:3, desc:'造型组(2) · 浇注组(1)' },
+      { d:'2026-12-06', label:'后天 · 周日', cnt:3, desc:'浇注组(1) · 后处理组(2)' },
+      { d:'2026-12-07', label:'周一', cnt:0, desc:'暂未预排任务' }
+    ];
+    body.innerHTML = `
+      <div class="day-strip">
+        ${days.map(x => `
+          <div class="day-card ${selDay===x.d?'active':''}" data-d="${x.d}">
+            <div style="display:flex; justify-content:space-between; font-weight:700; margin-bottom:4px;">
+              <span>${x.d}</span><span style="color:var(--primary,#2563eb);">${x.cnt} 项</span>
+            </div>
+            <div style="font-size:11.5px; color:var(--muted-foreground,#64748b);">${x.label} · ${x.desc}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    body.querySelectorAll('[data-d]').forEach(el => el.onclick = () => { selDay = el.dataset.d; drawerOpen = false; render(); });
+  }
+
+  const payload = getScopePayload();
+  document.getElementById('summaryText').innerHTML = `当前定制页聚合出 <strong>${payload.count} 项</strong> 待发任务，将交给同一套预览/下发后端`;
+
+  const drawer = document.getElementById('confirmDrawer');
+  drawer.classList.toggle('open', drawerOpen);
+  if (drawerOpen) {
+    drawer.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>统一确认弹窗 · POST /preview/task-schedule-dispatch → dispatchTaskScheduleScope</strong>
+        <button style="border:none;background:transparent;cursor:pointer;color:var(--muted-foreground,#64748b);" id="closeDr">关闭 ✕</button>
+      </div>
+      <div style="font-size:12px; color:var(--muted-foreground,#64748b);">不论前端是哪个工厂的定制页面，都只负责组装下方的统一 Scope，校验、排位、拆留草稿与审计完全一致：</div>
+      <div class="drawer-code">${JSON.stringify(payload.scope, null, 2)}</div>
+    `;
+    document.getElementById('closeDr').onclick = () => { drawerOpen = false; render(); };
+  }
+}
+
+document.getElementById('btnPreview').onclick = () => { drawerOpen = !drawerOpen; render(); };
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>配置驱动的动态分段 · 任意瓶颈通用模型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+  .title { font-size: 15.5px; font-weight: 700; }
+  .sub { font-size: 12px; color: var(--muted-foreground, #64748b); margin-top: 2px; }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .preset-btn {
+    font-size: 11.5px; padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--card, #ffffff);
+    color: var(--foreground, #334155); cursor: pointer; font-weight: 600;
+    transition: all 0.12s;
+  }
+  .preset-btn:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .preset-btn.active {
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+
+  .card {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 11px);
+    background: var(--card, #ffffff);
+    padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .label-row {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+    font-size: 12px; color: var(--muted-foreground, #64748b);
+  }
+
+  /* Interactive Routing Nodes */
+  .route { display: flex; align-items: stretch; gap: 6px; overflow-x: auto; padding: 4px 0; }
+  .node {
+    flex: 1; min-width: 126px;
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 9px;
+    padding: 10px; background: var(--background, #ffffff);
+    cursor: pointer; transition: all 0.14s;
+    display: flex; flex-direction: column; gap: 5px;
+    user-select: none;
+  }
+  .node:hover { border-color: var(--primary, #2563eb); }
+  .node.bottleneck {
+    border-color: #ea580c;
+    background: rgba(234, 88, 12, 0.08);
+    box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.15);
+  }
+  .n-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .n-name { font-weight: 700; font-size: 13px; }
+  .n-grp { font-size: 11px; color: var(--muted-foreground, #64748b); }
+  .n-pill {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; width: fit-content;
+  }
+  .p-auto { background: rgba(37, 99, 235, 0.12); color: #2563eb; }
+  .p-bn { background: rgba(234, 88, 12, 0.16); color: #c2410c; }
+  .arrow { display: flex; align-items: center; color: var(--muted-foreground, #94a3b8); font-weight: 700; }
+
+  /* Generated Execution Segments */
+  .seg-list { display: flex; flex-direction: column; gap: 8px; }
+  .seg {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 8px;
+    padding: 10px 12px; background: var(--muted, #f8fafc);
+    display: grid; grid-template-columns: 110px 180px 1fr; gap: 10px; align-items: center;
+  }
+  @media (max-width: 720px) { .seg { grid-template-columns: 1fr; gap: 4px; } }
+  .seg-bn {
+    background: rgba(234, 88, 12, 0.07);
+    border-color: rgba(234, 88, 12, 0.35);
+  }
+  .seg-idx { font-family: var(--font-mono, monospace); font-size: 11.5px; font-weight: 700; color: var(--primary, #2563eb); }
+  .seg-bn .seg-idx { color: #c2410c; }
+  .seg-ops { font-weight: 700; font-size: 12.5px; }
+  .seg-desc { font-size: 12px; color: var(--muted-foreground, #475569); }
+
+  .summary-bar {
+    padding: 9px 12px; border-radius: 8px; font-size: 12px;
+    background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--card, #ffffff));
+    border: 1px solid color-mix(in srgb, var(--primary, #2563eb) 28%, var(--border, #e2e8f0));
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="title">不是写死“造型/浇注”分段，而是由「工位组瓶颈属性」动态切分分段</div>
+      <div class="sub">切换下方不同工厂预设，或直接点击任意工序卡片将其设为 / 取消「🔥 瓶颈（有限产能/人工排程）」，观察系统如何自动推导分段</div>
+    </div>
+  </div>
+
+  <div class="presets" id="presets"></div>
+
+  <div class="card">
+    <div class="label-row">
+      <span><strong>第一步：工厂在工位组档案中标记瓶颈</strong>（点击下方任意节点切换状态）</span>
+      <span>默认 = 自动排程（无限产能）｜ 橙色 = 瓶颈（有限产能 / 凑炉 / 装炉）</span>
+    </div>
+    <div class="route" id="route"></div>
+  </div>
+
+  <div class="card">
+    <div class="label-row">
+      <span><strong>第二步：系统按瓶颈断点自动推导该厂的下发与排程分段</strong>（零硬编码）</span>
+      <span id="segCount" style="font-weight:700; color:var(--primary,#2563eb);"></span>
+    </div>
+    <div class="seg-list" id="segList"></div>
+    <div class="summary-bar" id="summaryBar"></div>
+  </div>
+</div>
+
+<script>
+const OPS = [
+  { id: 'mold', name: '制模 / 白模', grp: '制模工位组' },
+  { id: 'coat', name: '粘涂 / 烘干', grp: '粘涂工位组' },
+  { id: 'pour', name: '熔炼浇注', grp: '熔炼浇注组' },
+  { id: 'shot', name: '抛丸清理', grp: '抛丸工位组' },
+  { id: 'heat', name: '热处理', grp: '热处理炉组' },
+  { id: 'grind', name: '打磨精整', grp: '打磨工位组' }
+];
+
+const PRESETS = [
+  { id: 'pour', label: 'A厂 · 浇注是瓶颈(凑炉)', bn: ['pour'] },
+  { id: 'mold', label: 'B厂 · 制模是瓶颈', bn: ['mold'] },
+  { id: 'shot', label: 'C厂 · 抛丸是瓶颈', bn: ['shot'] },
+  { id: 'dual', label: 'D厂 · 热处理+打磨双瓶颈', bn: ['heat', 'grind'] },
+  { id: 'none', label: 'E厂 · 无瓶颈(全自动倒排)', bn: [] }
+];
+
+let bottlenecks = new Set(['pour']);
+let activePreset = 'pour';
+
+function computeSegments() {
+  const segs = [];
+  let buf = [];
+  const flushAuto = (position) => {
+    if (!buf.length) return;
+    segs.push({ type: 'auto', position, ops: [...buf] });
+    buf = [];
+  };
+  let seenBn = false;
+  OPS.forEach((op, idx) => {
+    if (bottlenecks.has(op.id)) {
+      flushAuto(seenBn ? 'between' : 'before');
+      segs.push({ type: 'bottleneck', ops: [op] });
+      seenBn = true;
+    } else {
+      buf.push(op);
+    }
+  });
+  flushAuto(seenBn ? 'after' : 'all');
+  return segs;
+}
+
+function render() {
+  document.getElementById('presets').innerHTML = PRESETS.map(p => `
+    <button class="preset-btn ${activePreset===p.id?'active':''}" data-p="${p.id}">${p.label}</button>
+  `).join('');
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+    const p = PRESETS.find(x => x.id === b.dataset.p);
+    activePreset = p.id;
+    bottlenecks = new Set(p.bn);
+    render();
+  });
+
+  document.getElementById('route').innerHTML = OPS.map((op, idx) => {
+    const isBn = bottlenecks.has(op.id);
+    return `
+      ${idx > 0 ? '<div class="arrow">→</div>' : ''}
+      <div class="node ${isBn?'bottleneck':''}" data-op="${op.id}">
+        <div class="n-top">
+          <span class="n-name">${idx+1}. ${op.name}</span>
+          <span>${isBn ? '🔥' : '⚡'}</span>
+        </div>
+        <div class="n-grp">${op.grp}</div>
+        <span class="n-pill ${isBn?'p-bn':'p-auto'}">${isBn ? '瓶颈 · 有限产能/合批' : '非瓶颈 · 自动排程'}</span>
+      </div>
+    `;
+  }).join('');
+  document.querySelectorAll('[data-op]').forEach(el => el.onclick = () => {
+    const id = el.dataset.op;
+    if (bottlenecks.has(id)) bottlenecks.delete(id); else bottlenecks.add(id);
+    activePreset = 'custom';
+    render();
+  });
+
+  const segs = computeSegments();
+  document.getElementById('segCount').textContent = `共切出 ${segs.length} 个自然执行段`;
+
+  document.getElementById('segList').innerHTML = segs.map((s, i) => {
+    const names = s.ops.map(x => x.name).join(' → ');
+    if (s.type === 'bottleneck') {
+      return `
+        <div class="seg seg-bn">
+          <div class="seg-idx">分段 ${i+1} · 🔥 瓶颈</div>
+          <div class="seg-ops">${names}</div>
+          <div class="seg-desc">进入<strong>瓶颈排程/合批池</strong>：按产能/凑炉/装炉编排，页面直接透出前道完工/预计完工时间，排定后下发。</div>
+        </div>
+      `;
+    }
+    let desc = '';
+    let tag = '';
+    if (s.position === 'all') {
+      tag = '全流程自动';
+      desc = '整条工艺无瓶颈断点：直接按订单交期<strong>一键整单倒排并下发</strong>。';
+    } else if (s.position === 'before') {
+      tag = '前段倒排';
+      desc = '位于首个瓶颈之前：按「交期 − 后续缓冲期」<strong>一键倒排并先下发</strong>，确保瓶颈开工前物料齐套。';
+    } else if (s.position === 'between') {
+      tag = '中间衔接段';
+      desc = '夹在两个瓶颈之间：等上一个瓶颈定好日期后<strong>自动顺排</strong>，为下一个瓶颈备齐在制品。';
+    } else {
+      tag = '后段顺排';
+      desc = '位于最后瓶颈之后：瓶颈日期一旦确定，系统<strong>自动往后顺排</strong>（可选随瓶颈一起下发，或后续按组下发）。';
+    }
+    return `
+      <div class="seg">
+        <div class="seg-idx">分段 ${i+1} · ${tag}</div>
+        <div class="seg-ops">${names}</div>
+        <div class="seg-desc">${desc}</div>
+      </div>
+    `;
+  }).join('');
+
+  const bnList = OPS.filter(o => bottlenecks.has(o.id)).map(o => o.name);
+  document.getElementById('summaryBar').innerHTML = bnList.length === 0
+    ? `<strong>结论：</strong>未标记任何瓶颈时，系统自动退化为「整单一次倒排下发」，零额外操作负担。`
+    : `<strong>结论：</strong>当前工厂将「${bnList.join('、')}」标记为瓶颈，系统据此自动识别出前段倒排与瓶颈池切点；<strong>计划员在急单等例外情况下，仍可手动勾选任意工序范围覆盖默认分段。</strong>`;
+}
+
+render();
+</script>
+</body>
+</html>
