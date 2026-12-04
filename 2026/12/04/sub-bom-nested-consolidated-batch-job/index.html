@@ -1,0 +1,849 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="詹文杰">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="铸造车间里，砂壳和砂芯有一类典型通用件：它们本身具备完整工艺（如混砂 → 射芯 → 固化涂敷），既需要单独下达备库工单并跟踪库存，又会被泵体、阀体、阀盖等多个父产品 BOM 嵌套引用。 当多张父工单同时用到同一款通用砂芯时，如果按父工单各自展开派工，后台任务数和工人报工操作量会按引用次数成倍放大。本文记录这次围绕“BOM 嵌套子 BOM + 跨工单合并派工报工”的架构调研、三方案取舍以及最终定稿的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计">
+<meta property="og:url" content="https://willfordzhan.github.io/2026/12/04/sub-bom-nested-consolidated-batch-job/index.html">
+<meta property="og:site_name" content="味儿福德詹的小站">
+<meta property="og:description" content="铸造车间里，砂壳和砂芯有一类典型通用件：它们本身具备完整工艺（如混砂 → 射芯 → 固化涂敷），既需要单独下达备库工单并跟踪库存，又会被泵体、阀体、阀盖等多个父产品 BOM 嵌套引用。 当多张父工单同时用到同一款通用砂芯时，如果按父工单各自展开派工，后台任务数和工人报工操作量会按引用次数成倍放大。本文记录这次围绕“BOM 嵌套子 BOM + 跨工单合并派工报工”的架构调研、三方案取舍以及最终定稿的">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-04T13:12:37.000Z">
+<meta property="article:modified_time" content="2026-12-04T13:16:34.208Z">
+<meta property="article:author" content="詹文杰">
+<meta property="article:tag" content="架构设计">
+<meta property="article:tag" content="APS">
+<meta property="article:tag" content="MES">
+<meta property="article:tag" content="BOM">
+<meta property="article:tag" content="BatchJob">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+    <meta name="referrer" content="no-referrer-when-downgrade">
+  
+  
+  <title>制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计 - 味儿福德詹的小站</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"willfordzhan.github.io","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>味儿福德詹的小站</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/AI/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>AI</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-04 21:12" pubdate>
+          2026年12月4日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          3k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          25 分钟
+        
+      </span>
+    
+
+    
+    
+      
+        <span id="busuanzi_container_page_pv" style="display: none">
+          <i class="iconfont icon-eye" aria-hidden="true"></i>
+          <span id="busuanzi_value_page_pv"></span> 次
+        </span>
+        
+
+      
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>铸造车间里，砂壳和砂芯有一类典型通用件：它们本身具备完整工艺（如混砂 → 射芯 → 固化涂敷），既需要单独下达备库工单并跟踪库存，又会被泵体、阀体、阀盖等多个父产品 BOM 嵌套引用。</p>
+<p>当多张父工单同时用到同一款通用砂芯时，如果按父工单各自展开派工，后台任务数和工人报工操作量会按引用次数成倍放大。本文记录这次围绕“BOM 嵌套子 BOM + 跨工单合并派工报工”的架构调研、三方案取舍以及最终定稿的后端设计，文内附有可直接在浏览器里操作的交互原型。</p>
+<h2 id="1-原系统的四处结构性阻力"><a href="#1-原系统的四处结构性阻力" class="headerlink" title="1. 原系统的四处结构性阻力"></a>1. 原系统的四处结构性阻力</h2><p>在拆解现状代码与表结构后，发现原有制造引擎主要卡在四个单工单假设上：</p>
+<ol>
+<li><strong>BOM 仅支持单根独立树</strong>：<code>ManufacturingTree&lt;BomPart&gt;</code> 要求唯一的 <code>FINISHED_PRODUCT</code> 根节点，<code>RAW_MATERIAL</code> 不允许挂子节点或工序，数据库缺少 <code>sub_bom_id</code> 引用列和跨 BOM 防环检测。</li>
+<li><strong>跨工单合并卡锁死了父产品</strong>：<code>ScheduleCards.mergeKeys()</code> 按 <code>[productId, bomId, bomVersionNo, sourceBomRevision, processId, operation]</code> 分组。不同成品引用同一个砂芯时无法合卡，且底层 <code>ScopedScheduleDispatch</code> 依然逐单生成独立 <code>mfg_jobs</code>。</li>
+<li><strong>前道供给与耗用台账局限于同工单内</strong>：<code>ExecutionProgress.predecessorInputs(part)</code> 只读取同工单树内子节点；<code>MaterialLedger.captureReport()</code> 强制校验 <code>source.productOrderId == part.productOrderId</code>，阻断共享子工单向多个父工单跨单供料。</li>
+<li><strong>工位联合报工不支持按优先级自动分摊</strong>：<code>JointReports</code> 仅支持工人手工给每一行任务逐条填数，没有 <code>BatchJob</code> 汇总大卡与优先级预分配机制。</li>
+</ol>
+<p>同时，现状也有几块可直接复用的底座：<code>mfg_sales_orders.priority</code>（<code>urgent</code> &#x2F; <code>high</code> &#x2F; <code>normal</code> &#x2F; <code>low</code>）已存在；<code>mfg_product_orders</code> 已支持 <code>source_sales_item_id</code> 可空与 <code>source_type</code> 字段；<code>ProductStockInCommands</code> 已支持末道已审报工转入库；<code>BomPush</code> 确立了“快照冻结 + 选择性下推”的版本治理模式；全模块数值统一使用 <code>10^8</code> 定点整数与 <code>Ratio</code> 精确换算。</p>
+<h2 id="2-业务边界与三方案演进取舍"><a href="#2-业务边界与三方案演进取舍" class="headerlink" title="2. 业务边界与三方案演进取舍"></a>2. 业务边界与三方案演进取舍</h2><p>在进入具体建模前，先对齐了两条业务口径：</p>
+<ul>
+<li><strong>双标签身份</strong>：子 BOM 保留 <code>FINISHED_PRODUCT</code>（成品）标签，可随时独立下单生产并入库；同时在 <code>mfg_boms</code> 加打 <code>is_common_semi = 1</code>（通用半成品）标签，允许被父 BOM 嵌套。</li>
+<li><strong>本期暂不做半成品仓 ATP&#x2F;MRP 预分配</strong>：下发合并阶段暂不自动扣减半成品仓库存，先按上游需求之和直接合并；只在合并汇总层预留未来扣减可用库存的扩展位。</li>
+</ul>
+<p>围绕“多工单共享子 BOM 到底在哪个粒度合并、谁来分配产出”，方案经历了三轮收敛：</p>
+<table>
+<thead>
+<tr>
+<th align="left">维度</th>
+<th align="left">方案一：<code>BatchJob</code> 合并壳 + 前端预分配</th>
+<th align="left">方案二：全过程物理共享子工单 + 后端供给池</th>
+<th align="left">方案三（定稿）：过程共享不分配 + 末端 <code>BATCH_JOB</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">后台任务量（<code>N</code> 父单 × <code>M</code> 工序）</td>
+<td align="left">仍为 <code>N × M</code> 条 <code>Job</code></td>
+<td align="left">压缩为 <code>M</code> 条共享 <code>Job</code></td>
+<td align="left">压缩为 <code>M</code> 条共享 <code>Job</code></td>
+</tr>
+<tr>
+<td align="left">中间工序处理</td>
+<td align="left">需对每道中间工序做前端分配</td>
+<td align="left">全过程都由供给池分配</td>
+<td align="left"><strong>只建 1 套共享任务，完全不分配</strong></td>
+</tr>
+<tr>
+<td align="left">多工序前道互卡风险</td>
+<td align="left">高（前道分给 A，后道分给 B 会被拦截）</td>
+<td align="left">中（需深改前道供给与耗用边界）</td>
+<td align="left"><strong>无（过程在子工单内线性推进）</strong></td>
+</tr>
+<tr>
+<td align="left">多层嵌套复杂度</td>
+<td align="left">归属与配比组合爆炸</td>
+<td align="left">跨层分配状态难解耦</td>
+<td align="left"><strong>单级交付（L2 → L1 → L0）</strong></td>
+</tr>
+<tr>
+<td align="left">工位单引用体验</td>
+<td align="left">需判断是否建壳</td>
+<td align="left">统一走供给台账</td>
+<td align="left"><strong><code>K &lt;= 1</code> 自动退化为普通 <code>JOB</code> 卡</strong></td>
+</tr>
+</tbody></table>
+<p><strong>为什么放弃方案一，收敛到方案三</strong>：<br>方案一用 <code>BatchJob</code> 外壳聚合同工序 <code>Job</code>，虽然对单工单内核改动最小，但一旦子 BOM 包含 3~5 道连续工序（混砂 → 射芯 → 修芯 → 涂敷 → 烘干），如果把混砂分给工单 A 100 件、分给工单 B 0 件，到烘干工序想分给 B 30 件时就会触发 <code>ExecutionProgress.reportableFor(jobId)</code> 拦截。到了多层嵌套（父 BOM → 子 BOM-1 → 子 BOM-2）时，中间工序分摊更是会彻底失控。</p>
+<p>方案三把分配边界严格收敛在<strong>每个子 BOM 的第 <code>M</code> 道末端成品节点</strong>：前 <code>M - 1</code> 道过程工序物理共享 1 套 <code>ProductPart + Job</code>，照常独立报工、领料、计件和记报废，完全不参与父工单分配；只有末端节点在直接上游引用数 <code>K &gt;= 2</code> 时，才在工位端投影为 <code>BATCH_JOB</code> 大卡，由前端按优先级预分配并随报工原子落账。</p>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>交互原型 1：</strong>业务逻辑沙盘（优先级瀑布分配 / 防抢占下限）与三方案对比</span>
+    <a href="/demos/sub-bom-nested-batch-job/sub-bom-logic-architecture.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/sub-bom-nested-batch-job/sub-bom-logic-architecture.html" title="业务逻辑沙盘与三方案对比" loading="lazy" style="width:100%;height:clamp(580px,75vh,820px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<h2 id="3-增量数据模型与防环校验"><a href="#3-增量数据模型与防环校验" class="headerlink" title="3. 增量数据模型与防环校验"></a>3. 增量数据模型与防环校验</h2><p>由于主干已经合入独立工单能力，<code>mfg_product_orders</code> 本期不需要改表结构，直接在业务层新增 <code>source_type = &#39;SUB_BOM_SHARED&#39;</code> 即可。增量变更集中在两部分：</p>
+<ol>
+<li><strong>既有表加列</strong>：<ul>
+<li><code>mfg_boms</code> 增加 <code>is_common_semi tinyint(1) NOT NULL DEFAULT 0</code>；</li>
+<li><code>mfg_bom_parts</code>、<code>mfg_sales_parts</code>、<code>mfg_product_parts</code> 增加 <code>sub_bom_id</code>、<code>sub_bom_version_no</code>、<code>sub_bom_revision</code>、<code>sub_bom_expand_mode</code>（<code>SHARED_END_BATCH</code> &#x2F; <code>NONE</code>）。</li>
+</ul>
+</li>
+<li><strong>新增 2 张关系表</strong>（严格沿用雪花 ID 与 <code>10^8</code> 定点整数）：<ul>
+<li><code>mfg_sub_order_links</code>：记录共享子工单 <code>sub_order_id</code> 与直接上游供给锚点 <code>(upstream_order_id, upstream_part_id)</code> 的绑定关系，维护 <code>demand_amount</code>、<code>delivered_amount</code>、<code>pending_delivered_amount</code>，以及从上游继承来的 <code>effective_priority</code>、<code>effective_due_date</code> 和 <code>link_seq</code>。</li>
+<li><code>mfg_sub_report_allocations</code>：记录末道单次 <code>mfg_reports</code> 对各条 <code>link_id</code> 的合格交付分配明细 <code>allocated_amount</code>、分配来源（<code>AUTO_PRIORITY</code> &#x2F; <code>MANUAL_ADJUSTED</code> &#x2F; <code>SINGLE_AUTO</code>）与审核状态（<code>pending</code> &#x2F; <code>approved</code> &#x2F; <code>cancelled</code>）。</li>
+</ul>
+</li>
+</ol>
+<p>在保存 BOM 时同步校验两点：一是挂载了 <code>sub_bom_id</code> 的节点其 <code>material_id</code> 必须与目标子 BOM 一致，且该节点在父 BOM 中不能再挂子节点或工艺步骤（它只作为供给锚点存在）；二是执行跨 BOM 的 DFS 防环检测，嵌套深度上限 5 层，成环直接返回 <code>422 SUB_BOM_CYCLE_DETECTED</code>。</p>
+<h2 id="4-多层嵌套的-DAG-拓扑合单算法"><a href="#4-多层嵌套的-DAG-拓扑合单算法" class="headerlink" title="4. 多层嵌套的 DAG 拓扑合单算法"></a>4. 多层嵌套的 DAG 拓扑合单算法</h2><p>多层嵌套下发时，<strong>不能按简单 BFS 逐层展开</strong>，必须先构建涉及子 BOM 的引用 DAG，按入度拓扑排序（Kahn 算法）从浅层向深层归集。</p>
+<p>以一个 3 层铸造场景为例：</p>
+<ul>
+<li>顶层勾选下发 3 张成品工单：<code>WO-A</code>（泵体，<code>urgent</code>，12-05，需 <code>SUB1</code> 100 套）、<code>WO-B</code>（阀体，<code>normal</code>，12-08，需 <code>SUB1</code> 60 套）、<code>WO-D</code>（阀盖，<code>high</code>，12-06，直接需 <code>SUB2</code> 80 个）。</li>
+<li>中层子 BOM <code>SUB1</code>（砂芯组件）包含「组合装芯」（配比 <code>SUB2 = 2:1</code>）和「整体涂敷烘干」。</li>
+<li>底层子 BOM <code>SUB2</code>（通用小砂芯）包含「混砂 → 射芯 → 固化质检」。</li>
+</ul>
+<p>如果用普通 BFS，<code>WO-D</code> 在第 1 层直接引用 <code>SUB2</code> 会先触发一次下发，等 <code>SUB1</code> 展开到第 2 层时又会产生一次 <code>SUB2</code> 需求，导致同一款 <code>SUB2</code> 被拆成两张子工单。按入度拓扑序先处理入度为 0 的 <code>SUB1</code>，就能把 <code>SUB1</code> 产生的 <code>160 × 2 = 320</code> 个 <code>SUB2</code> 需求与 <code>WO-D</code> 的 <code>80</code> 个需求精准汇合，最终 <code>SUB2</code> 只生成 <strong>1 张</strong>需求为 <code>400</code> 的共享子工单：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><code class="hljs text">releaseConsolidated(selectedDemands):<br>  topOrders = createTopLevelOrdersWithoutSubExpansion(selectedDemands)<br>  pendingAnchors = collectSubBomAnchors(topOrders) // [(WO-A.SUB1=100), (WO-B.SUB1=60), (WO-D.SUB2=80)]<br><br>  topoQueue = topologicalSortSubBoms(pendingAnchors)<br>  while subMergeKey = popNextZeroInDegree(topoQueue):<br>    linksForThisSub = pendingAnchors.removeAll(subMergeKey)<br>    totalDemand = sum(link.demandAmount for link in linksForThisSub)<br>    effPriority = minRank(link.effectivePriority for link in linksForThisSub)<br>    effDueDate  = minDate(link.effectiveDueDate for link in linksForThisSub)<br><br>    // 未来 ATP/MRP 扩展点：在此处扣减半成品仓可用库存后再生成净缺口子工单<br>    subOrder = createSubBomProductOrder(subMergeKey, totalDemand, effPriority, effDueDate)<br>    createSubOrderLinks(subOrder, linksForThisSub)<br>    dispatchSingleSetOfJobs(subOrder) // 前 M-1 道过程各 1 Job，第 M 道末端 1 Job<br><br>    childAnchors = collectSubBomAnchors([subOrder], effPriority, effDueDate)<br>    pendingAnchors.addAll(childAnchors) // WO-SUB1 推入 SUB2=320，与 WO-D.SUB2=80 合并为 400<br></code></pre></td></tr></table></figure>
+
+<p>同时，<strong>多层严格单级交付</strong>：<code>L2</code> 末道只把产出分配给 <code>L1</code>（<code>WO-SUB1</code>）和直连的 <code>L0</code>（<code>WO-D</code>），不穿透直分给 <code>WO-A/WO-B</code>；<code>L1</code> 过程工序「组合装芯」的可报数量按 <code>floor(收到 SUB2 交付量 / 2)</code> 实时解锁，待 <code>L1</code> 末道完成后再向 <code>WO-A/WO-B</code> 分配。</p>
+<h2 id="5-工位-BATCH-JOB-投影与前端优先级预分配"><a href="#5-工位-BATCH-JOB-投影与前端优先级预分配" class="headerlink" title="5. 工位 BATCH_JOB 投影与前端优先级预分配"></a>5. 工位 <code>BATCH_JOB</code> 投影与前端优先级预分配</h2><p>在 <code>GET /manufacturing/api/station/job-cards</code> 投影层，沿用与现有 <code>type = &quot;LOOP_GROUP&quot;</code> 平行的扩展方式：</p>
+<ul>
+<li><strong>过程工序（如混砂、射芯、装芯）</strong>：返回普通 <code>type = &quot;JOB&quot;</code>，与现有工位卡零差异。</li>
+<li>**末端节点且 <code>K &lt;= 1</code>**：自动退化为普通 <code>type = &quot;JOB&quot;</code>，提交报工时如果只有一个上游 link，后端自动把合格数记入该唯一 link，工人零额外操作。</li>
+<li>**末端节点且 <code>K &gt;= 2</code>**：投影为 <code>type = &quot;BATCH_JOB&quot;</code> 大卡，附带 <code>batch.links[]</code>（每条直接上游的优先级、交期、需求量、已交付量与 <code>remainingDeliverable</code>）。</li>
+</ul>
+<p>工人在工位填写本次合格数量 <code>produced</code> 与报废数量 <code>scrapped</code> 后，前端按 <code>effectivePriority → effectiveDueDate → linkSeq</code> 瀑布式算出每条直接上游的预分配量（受各行 <code>remainingDeliverable</code> 限制），允许人工微调并校平总和 <code>∑subDeliveries.amount == produced</code>。</p>
+<p>报废数 <code>scrapped</code> 完整留在共享子工单本身，不拆给父工单。后端收到提交后在单事务内插入 1 条 <code>mfg_reports</code> 和 <code>K</code> 条 <code>mfg_sub_report_allocations</code>；审核通过后增加各 <code>link.delivered_amount</code>，直接上游工单的前道可用量 <code>ExecutionProgress.producedOf(upstreamAnchorPart)</code> 即时生效。</p>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>交互原型 2：</strong>BatchJob 合并大卡、前端优先级预分配与前道受限顺延</span>
+    <a href="/demos/sub-bom-nested-batch-job/sub-bom-batch-job-prototype.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/sub-bom-nested-batch-job/sub-bom-batch-job-prototype.html" title="BatchJob 合并大卡与前端优先级预分配" loading="lazy" style="width:100%;height:clamp(580px,75vh,820px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<h2 id="6-过程独立统计与已审更正撤回防线"><a href="#6-过程独立统计与已审更正撤回防线" class="headerlink" title="6. 过程独立统计与已审更正撤回防线"></a>6. 过程独立统计与已审更正撤回防线</h2><h3 id="四维统计口径"><a href="#四维统计口径" class="headerlink" title="四维统计口径"></a>四维统计口径</h3><p>过程工序物理共享后，各维度的账目口径如下：</p>
+<ol>
+<li><strong>工位计件与工序实绩</strong>：直接汇总共享子工单下各工序的 <code>mfg_jobs</code> 与 <code>mfg_reports</code>，100% 精确，无重复计算。</li>
+<li><strong>原辅料耗用</strong>：硅砂、树脂等耗用挂在共享子工单对应投入工序，沿用原有 <code>MaterialLedger</code> 落账，反映真实批次耗料。</li>
+<li><strong>父工单进度</strong>：供给锚点读取 <code>mfg_sub_order_links.delivered_amount</code> 作为真实已交付量，同时通过 <code>subOrderRef</code> 透视子工单当前过程工序的共享在制进度，避免造假拆分。</li>
+<li><strong>成本核算</strong>：支持按分步法从 <code>L2 → L1 → L0</code> 逐级结转。</li>
+</ol>
+<h3 id="已审更正-撤回的-409-下限保护与锁序"><a href="#已审更正-撤回的-409-下限保护与锁序" class="headerlink" title="已审更正 &#x2F; 撤回的 409 下限保护与锁序"></a>已审更正 &#x2F; 撤回的 409 下限保护与锁序</h3><p>共享交付一旦被直接上游工单的后续工序消耗（或被待审核报工占用），子工单就不能任意下调或撤回这笔已审交付。对于受影响的直接上游工单 <code>U</code> 及锚点 <code>A</code>，已消耗下限为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><code class="hljs text">upstreamConsumed(U, A) =<br>  sum_&#123;S_k in succ(A)&#125; (produced(S_k) + scrapped(S_k) + pendingGood(S_k) + pendingScrap(S_k)) * ratio(A / S_k)<br></code></pre></td></tr></table></figure>
+
+<p>在已审更正或整体撤回（<code>cancelReport</code>）时，每条被调减的 <code>link</code> 都必须满足：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><code class="hljs text">newDelivered = delivered_amount - oldAlloc + newAlloc &gt;= upstreamConsumed(U, A)<br></code></pre></td></tr></table></figure>
+
+<p>突破下限则事务回滚并返回 <code>409 Conflict</code>（错误码 <code>SUB_DELIVERY_CONSUMED</code>），提示上游已消耗数量和允许调减的最小值。</p>
+<p>为防止跨子工单与多个父工单并发操作产生死锁，所有涉及跨单更新的写事务（末道审核、已审更正、已审撤回、父单提前结束释放需求）统一按固定顺序在 <code>SELECT ... FOR UPDATE</code> 中获取行锁：</p>
+<ol>
+<li>先锁共享子工单 <code>mfg_product_orders.id = subOrderId</code>；</li>
+<li>按 <code>upstream_order_id ASC</code> 升序锁定全部关联的直接上游工单；</li>
+<li>按 <code>link.id ASC</code> 升序锁定 <code>mfg_sub_order_links</code>；</li>
+<li>最后按 <code>job.id ASC</code> 锁定涉及的具体任务。</li>
+</ol>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>交互原型 3：</strong>方案三定稿（3 层嵌套拓扑合单、4 维统计看板与 409 防线）</span>
+    <a href="/demos/sub-bom-nested-batch-job/sub-bom-scheme3-multilevel-prototype.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/sub-bom-nested-batch-job/sub-bom-scheme3-multilevel-prototype.html" title="方案三定稿：3层嵌套与409防线" loading="lazy" style="width:100%;height:clamp(580px,75vh,820px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<h2 id="7-代价与待拍板工程边界"><a href="#7-代价与待拍板工程边界" class="headerlink" title="7. 代价与待拍板工程边界"></a>7. 代价与待拍板工程边界</h2><p>这套方案把多工单共享的复杂度压在了末端节点和 2 张关系表上，普通无子 BOM 工单以及仅单次引用的子 BOM 几乎没有额外负担。对应的维护成本在于：需要在核心执行链路中维护跨工单的固定锁序，并在 <code>ExecutionProgress</code> 中把 <code>sub_bom_id != null</code> 的供给锚点接入 <code>mfg_sub_order_links</code> 口径。</p>
+<p>还有一个在 V1 上线前需要明确取舍的边界：当末端 <code>BATCH_JOB</code> 实际合格产出超出全部直接上游链接剩余需求之和（即末端超产）时，是允许超产部分留作子工单余量直接复用 <code>ProductStockInCommands</code> 转半成品入库，还是在 V1 先把 <code>overreportAllowed</code> 严格拦截在 <code>∑linkRemaining</code> 之内。从数据结构看，两种选择都不影响主链路，按车间现行超报管控习惯二选一即可。</p>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/%E5%88%B6%E9%80%A0%E7%B3%BB%E7%BB%9F/" class="category-chain-item">制造系统</a>
+  
+  
+    <span>></span>
+    
+  <a href="/categories/%E5%88%B6%E9%80%A0%E7%B3%BB%E7%BB%9F/APS%E8%AE%BE%E8%AE%A1/" class="category-chain-item">APS设计</a>
+  
+  
+
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/" class="print-no-link">#架构设计</a>
+      
+        <a href="/tags/APS/" class="print-no-link">#APS</a>
+      
+        <a href="/tags/MES/" class="print-no-link">#MES</a>
+      
+        <a href="/tags/BOM/" class="print-no-link">#BOM</a>
+      
+        <a href="/tags/BatchJob/" class="print-no-link">#BatchJob</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>制造执行系统支持 BOM 嵌套子 BOM：三方案演进、拓扑合单与末端 BatchJob 分配设计</div>
+      <div>https://willfordzhan.github.io/2026/12/04/sub-bom-nested-consolidated-batch-job/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>詹文杰</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月4日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/09/22/nps-pm-remote-device-web/" title="把 NPS/NPC 隧道接进管理平台：小电脑 Web 页面的动态代理与 iframe 踩坑">
+                        <span class="hidden-mobile">把 NPS/NPC 隧道接进管理平台：小电脑 Web 页面的动态代理与 iframe 踩坑</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+    <div class="statistics">
+  
+  
+
+  
+    
+      <span id="busuanzi_container_site_pv" style="display: none">
+        总访问量 
+        <span id="busuanzi_value_site_pv"></span>
+         次
+      </span>
+    
+    
+      <span id="busuanzi_container_site_uv" style="display: none">
+        总访客数 
+        <span id="busuanzi_value_site_uv"></span>
+         人
+      </span>
+    
+    
+
+  
+
+</div>
+
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
