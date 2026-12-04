@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方案 C · 工单 × 工位组二维透视矩阵（自由交叉切片）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .shell {
+    max-width: 1020px; margin: 0 auto;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    background: var(--card, #ffffff);
+    overflow: hidden;
+  }
+  .head {
+    padding: 12px 16px; background: var(--muted, #f8fafc);
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  .badge-c {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+    margin-right: 6px;
+  }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pill {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--background, #ffffff);
+    color: var(--foreground, #334155); cursor: pointer;
+  }
+  .pill:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .pill.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); border-color: var(--primary, #2563eb); }
+
+  .matrix-wrap { padding: 14px 16px; overflow-x: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 6px; min-width: 680px; }
+  th {
+    font-size: 11.5px; font-weight: 700; padding: 8px 10px;
+    background: var(--muted, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+    border-radius: 7px; text-align: center;
+  }
+  th.clickable { cursor: pointer; transition: all 0.12s; }
+  th.clickable:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
+  .wo-col { text-align: left !important; width: 190px; }
+  .wo-sub { font-size: 10.5px; font-weight: 400; color: var(--muted-foreground, #64748b); display: block; margin-top: 2px; }
+
+  td.cell {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 8px;
+    padding: 8px 9px; vertical-align: middle; text-align: center;
+    background: var(--background, #ffffff); cursor: pointer; transition: all 0.12s;
+  }
+  td.cell.empty { border-style: dashed; opacity: 0.45; cursor: default; font-size: 11px; color: var(--muted-foreground, #64748b); }
+  td.cell.done { background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.35); cursor: default; }
+  td.cell.selected {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 10%, var(--card, #ffffff));
+  }
+  td.cell.dim { opacity: 0.35; }
+  .c-op { font-weight: 700; font-size: 12px; }
+  .c-meta { font-size: 10.5px; color: var(--muted-foreground, #64748b); margin-top: 2px; }
+  .c-tag { font-size: 10px; font-weight: 700; margin-top: 3px; }
+
+  .legend {
+    display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
+    padding: 0 16px 12px; font-size: 11.5px; color: var(--muted-foreground, #64748b);
+  }
+  .foot {
+    padding: 12px 16px; background: var(--muted, #f8fafc);
+    border-top: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  .btn {
+    border: none; border-radius: 7px; padding: 7px 14px; font-weight: 700; font-size: 12.5px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); cursor: pointer;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 7px; padding: 6px 11px;
+    background: var(--card, #ffffff); color: var(--foreground, #334155); font-size: 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="head">
+    <div>
+      <span class="badge-c">方案 C</span>
+      <strong>工单 × 工位组二维矩阵 · 一屏支持行选(工单) / 列选(机器组) / 格选(单工序)</strong>
+    </div>
+    <div class="filters">
+      <span style="font-size:11.5px; color:var(--muted-foreground,#64748b);">日期过滤：</span>
+      <button class="pill active" data-df="ALL">全部日期</button>
+      <button class="pill" data-df="12-05">仅 12-05</button>
+      <button class="pill" data-df="12-06">仅 12-06</button>
+    </div>
+  </div>
+
+  <div class="matrix-wrap" id="matrixWrap"></div>
+
+  <div class="legend">
+    <span>💡 <strong>点列头</strong> = 按机器组整列选中</span>
+    <span>💡 <strong>点行头</strong> = 按工单整行选中</span>
+    <span>💡 <strong>点单元格</strong> = 精准勾选某工单的某道工序</span>
+    <span>💡 叠加顶部日期 = 按日 × 组 × 工单任意组合</span>
+  </div>
+
+  <div class="foot">
+    <div id="footInfo" style="font-size:12px;"></div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn-ghost" id="btnReset">清空勾选</button>
+      <button class="btn" id="btnGo">进入统一预览下发</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLS = ['制芯组', '造型组', '浇注组', '后处理组', '机加组'];
+const ROWS = [
+  {
+    wo: 'WO-1204-01', prod: '泵体铸件 · 50件',
+    cells: {
+      '制芯组': { id:'C1', op:'制芯', date:'12-05', status:'done' },
+      '造型组': { id:'C2', op:'造型', date:'12-05', status:'draft' },
+      '浇注组': { id:'C3', op:'熔炼浇注', date:'12-05', status:'draft' },
+      '后处理组': { id:'C4', op:'清理打磨', date:'12-06', status:'draft' },
+      '机加组': { id:'C5', op:'CNC精加', date:'—', status:'unscheduled' }
+    }
+  },
+  {
+    wo: 'WO-1204-02', prod: '阀体毛坯 · 120件',
+    cells: {
+      '制芯组': null,
+      '造型组': { id:'C6', op:'造型', date:'12-05', status:'draft' },
+      '浇注组': { id:'C7', op:'熔炼浇注', date:'12-06', status:'draft' },
+      '后处理组': { id:'C8', op:'清理打磨', date:'12-06', status:'draft' },
+      '机加组': null
+    }
+  },
+  {
+    wo: 'WO-1204-03', prod: '叶轮组件 · 30件',
+    cells: {
+      '制芯组': { id:'C9', op:'制芯', date:'12-05', status:'draft' },
+      '造型组': { id:'C10', op:'造型', date:'12-05', status:'draft' },
+      '浇注组': { id:'C11', op:'浇注', date:'12-06', status:'draft' },
+      '后处理组': { id:'C12', op:'打磨', date:'—', status:'unscheduled' },
+      '机加组': { id:'C13', op:'动平衡机加', date:'—', status:'unscheduled' }
+    }
+  }
+];
+
+let dateFilter = 'ALL';
+let picked = new Set(['C2', 'C6', 'C10']);
+let feedback = '';
+
+function matchDate(cell) {
+  return dateFilter === 'ALL' || cell.date === dateFilter;
+}
+
+function allDrafts() {
+  const out = [];
+  ROWS.forEach(r => COLS.forEach(c => {
+    const cell = r.cells[c];
+    if (cell && cell.status === 'draft' && matchDate(cell)) out.push({ ...cell, wo: r.wo, grp: c });
+  }));
+  return out;
+}
+
+function render() {
+  const drafts = allDrafts();
+  const activePicked = drafts.filter(d => picked.has(d.id));
+
+  document.getElementById('matrixWrap').innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th class="wo-col">生产工单（点行头全选）</th>
+          ${COLS.map(c => `<th class="clickable" data-col="${c}">${c}<span class="wo-sub">点列头选整组</span></th>`).join('')}
+        </tr>
+      </thead>
+      <tbody>
+        ${ROWS.map(r => `
+          <tr>
+            <th class="wo-col clickable" data-row="${r.wo}">${r.wo}<span class="wo-sub">${r.prod}</span></th>
+            ${COLS.map(c => {
+              const cell = r.cells[c];
+              if (!cell) return `<td class="cell empty">无此工序</td>`;
+              if (cell.status === 'unscheduled') return `<td class="cell empty">${cell.op}<br>暂未排程</td>`;
+              if (cell.status === 'done') return `<td class="cell done"><div class="c-op">${cell.op}</div><div class="c-meta">${cell.date}</div><div class="c-tag" style="color:#059669">✓ 已下发</div></td>`;
+              const visible = matchDate(cell);
+              const on = visible && picked.has(cell.id);
+              return `<td class="cell ${on?'selected':''} ${!visible?'dim':''}" data-cid="${cell.id}">
+                <div class="c-op">${cell.op}</div>
+                <div class="c-meta">${cell.date}</div>
+                <div class="c-tag" style="color:${on?'var(--primary,#2563eb)':'var(--muted-foreground,#64748b)'}">${on?'● 本次下发':'○ 待发草稿'}</div>
+              </td>`;
+            }).join('')}
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
+
+  document.querySelectorAll('[data-cid]').forEach(el => el.onclick = () => {
+    const id = el.dataset.cid;
+    const found = drafts.find(d => d.id === id);
+    if (!found) return;
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    feedback = ''; render();
+  });
+
+  document.querySelectorAll('[data-col]').forEach(el => el.onclick = () => {
+    const grp = el.dataset.col;
+    const colItems = drafts.filter(d => d.grp === grp);
+    const allOn = colItems.length > 0 && colItems.every(d => picked.has(d.id));
+    colItems.forEach(d => allOn ? picked.delete(d.id) : picked.add(d.id));
+    feedback = ''; render();
+  });
+
+  document.querySelectorAll('[data-row]').forEach(el => el.onclick = () => {
+    const wo = el.dataset.row;
+    const rowItems = drafts.filter(d => d.wo === wo);
+    const allOn = rowItems.length > 0 && rowItems.every(d => picked.has(d.id));
+    rowItems.forEach(d => allOn ? picked.delete(d.id) : picked.add(d.id));
+    feedback = ''; render();
+  });
+
+  const wos = [...new Set(activePicked.map(x => x.wo))];
+  const grps = [...new Set(activePicked.map(x => x.grp))];
+  document.getElementById('footInfo').innerHTML = feedback || (activePicked.length
+    ? `已切片选中 <strong>${activePicked.length} 项</strong>任务（涉及 ${wos.length} 张工单 · ${grps.join(' / ')}）`
+    : '请点击任意行头、列头或单元格圈选待下发任务');
+}
+
+document.querySelectorAll('[data-df]').forEach(b => b.onclick = () => {
+  dateFilter = b.dataset.df;
+  document.querySelectorAll('[data-df]').forEach(x => x.classList.toggle('active', x.dataset.df === dateFilter));
+  feedback = ''; render();
+});
+document.getElementById('btnReset').onclick = () => { picked.clear(); feedback = ''; render(); };
+document.getElementById('btnGo').onclick = () => {
+  const cnt = allDrafts().filter(d => picked.has(d.id)).length;
+  feedback = cnt ? `<strong style="color:#059669">✓ 已生成统一 Scope（${cnt} 项草稿），可提交至 /preview/task-schedule-dispatch</strong>` : '请先勾选至少 1 项待发任务';
+  render();
+};
+
+render();
+</script>
+</body>
+</html>

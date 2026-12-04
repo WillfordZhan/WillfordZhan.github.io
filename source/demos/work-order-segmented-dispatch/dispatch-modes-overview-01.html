@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>统一后端内核 × 多维下发聚合架构</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 18px;
+    line-height: 1.5;
+    font-size: 13px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+  .title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { font-size: 12px; color: var(--muted-foreground, #64748b); margin-top: 2px; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--secondary, #f1f5f9); color: var(--secondary-foreground, #334155);
+    border: 1px solid var(--border, #e2e8f0);
+  }
+
+  /* Architecture Diagram */
+  .arch-card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 16px;
+  }
+  .layer-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--muted-foreground, #64748b); margin-bottom: 10px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .layer-label::after {
+    content: ""; flex: 1; height: 1px; background: var(--border, #e2e8f0);
+  }
+  .views-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 720px) { .views-grid { grid-template-columns: repeat(2, 1fr); } }
+  .view-box {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; padding: 10px 11px;
+    background: var(--muted, #f8fafc);
+    cursor: pointer; transition: all 0.15s ease;
+    position: relative;
+  }
+  .view-box:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); border-color: var(--primary, #2563eb); }
+  .view-box.active {
+    background: var(--card, #ffffff);
+    border-color: var(--primary, #2563eb);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #2563eb) 18%, transparent);
+  }
+  .view-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .view-name { font-weight: 700; font-size: 13px; }
+  .tag {
+    font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+    white-space: nowrap;
+  }
+  .tag-ok { background: rgba(16, 185, 129, 0.14); color: #059669; }
+  .tag-new { background: rgba(37, 99, 235, 0.14); color: #2563eb; }
+  .tag-warn { background: rgba(245, 158, 11, 0.16); color: #d97706; }
+  .view-desc { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .view-scope {
+    margin-top: 7px; font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10.5px; padding: 4px 6px; border-radius: 5px;
+    background: var(--background, #ffffff); border: 1px solid var(--border, #e2e8f0);
+    color: var(--foreground, #334155); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  .funnel-row {
+    display: flex; align-items: center; justify-content: center;
+    padding: 8px 0; color: var(--muted-foreground, #64748b); font-size: 11.5px; gap: 8px;
+  }
+  .arrow-badge {
+    padding: 3px 12px; border-radius: 999px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+    font-weight: 600; font-size: 11.5px;
+  }
+
+  .pipeline {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  @media (max-width: 720px) { .pipeline { grid-template-columns: 1fr 1fr; } }
+  .step-box {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; padding: 10px;
+    background: var(--background, #ffffff);
+  }
+  .step-num {
+    font-size: 10px; font-weight: 700; color: var(--primary, #2563eb);
+    margin-bottom: 2px; font-family: var(--font-mono, monospace);
+  }
+  .step-title { font-weight: 700; font-size: 12.5px; margin-bottom: 3px; }
+  .step-detail { font-size: 11px; color: var(--muted-foreground, #64748b); }
+
+  /* Interactive Scope Inspector */
+  .inspector {
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px;
+    background: var(--muted, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; padding: 12px 14px;
+  }
+  @media (max-width: 720px) { .inspector { grid-template-columns: 1fr; } }
+  .ins-title { font-size: 12px; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .ins-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .ins-list li { display: flex; gap: 6px; align-items: flex-start; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary, #2563eb); margin-top: 6px; flex-shrink: 0; }
+  .code-block {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11.5px; line-height: 1.55;
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 6px; padding: 10px;
+    white-space: pre; overflow-x: auto;
+    color: var(--foreground, #0f172a);
+  }
+
+  /* Comparison Table */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border, #e2e8f0); vertical-align: top; }
+  th { font-size: 11px; color: var(--muted-foreground, #64748b); font-weight: 600; background: var(--muted, #f8fafc); }
+  tr:last-child td { border-bottom: none; }
+  .score { font-weight: 700; }
+  .score-hi { color: #059669; }
+  .score-mid { color: #d97706; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <div class="title">工单分段下发 · 「多维聚合前端 × 统一后端内核」可行性全景</div>
+      <div class="sub">点击上方任意下发模式卡片，查看其对应的统一 DispatchScope 过滤条件、适用工厂与关键约束</div>
+    </div>
+    <span class="pill">复用现有 ScopedScheduleDispatch 链路</span>
+  </div>
+
+  <div class="arch-card">
+    <div class="layer-label">前端定制 / 聚合层（按工厂习惯启用 1~N 种视角）</div>
+    <div class="views-grid" id="modeCards"></div>
+
+    <div class="funnel-row">
+      <span>不同页面仅产出不同过滤谓词</span>
+      <span class="arrow-badge">↓ 统一 DispatchScope 契约 ↓</span>
+      <span>最终全部汇聚为同一份 TaskScheduleEntry 子集</span>
+    </div>
+
+    <div class="layer-label">统一后端执行内核（0 重复业务规则）</div>
+    <div class="pipeline">
+      <div class="step-box">
+        <div class="step-num">STEP 01 · FILTER</div>
+        <div class="step-title">草稿统一圈选</div>
+        <div class="step-detail">从 ScheduleModel.drafts 过滤出本次 selected 条目，兼容现有排序与跨批优先号</div>
+      </div>
+      <div class="step-box">
+        <div class="step-num">STEP 02 · VALIDATE</div>
+        <div class="step-title">余量 + 前道 + 日期校验</div>
+        <div class="step-detail">prepareSavedPortions + validateScopedCoverage + ScheduleDateConstraints</div>
+      </div>
+      <div class="step-box">
+        <div class="step-num">STEP 03 · PREVIEW</div>
+        <div class="step-title">队列影响预览 & Token</div>
+        <div class="step-detail">统一返回按日期×工位组×工位组织的 before/after 队列、阻断原因与乐观锁 token</div>
+      </div>
+      <div class="step-box">
+        <div class="step-num">STEP 04 · APPLY</div>
+        <div class="step-title">转正式任务 & 拆留草稿</div>
+        <div class="step-detail">DispatchTasks.apply 生成 Job；未下发草稿自动留存原批次供后续继续下发</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="inspector" id="inspector"></div>
+
+  <div class="arch-card" style="padding: 0; overflow: hidden;">
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 17%;">下发模式</th>
+          <th style="width: 13%;">可行性评估</th>
+          <th style="width: 24%;">典型工厂画像</th>
+          <th style="width: 23%;">后端改造成本</th>
+          <th style="width: 23%;">核心注意事项</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>① 按日下发</strong><br><span class="tag tag-ok">已有</span></td>
+          <td><span class="score score-hi">★★★★★ 已落地</span></td>
+          <td>日排日清，每日统一发布次日全厂计划</td>
+          <td>无（直接复用 <code>scope=day</code>）</td>
+          <td>粒度偏粗；同日混入未备料工单时无法剔除</td>
+        </tr>
+        <tr>
+          <td><strong>② 按工单 + 选工序</strong><br><span class="tag tag-new">强烈推荐</span></td>
+          <td><span class="score score-hi">★★★★★ 极高</span></td>
+          <td>分段生产/急单插单，先排发前几道（如造型浇注），后道待毛坯产出后再排</td>
+          <td>低：<code>scope=work</code> 增加可选 <code>partIds</code>，支持不预排直发时复用 <code>dispatchTasks</code></td>
+          <td>需明确勾选后道时是否强制连带前道（严格闭环 vs 允许前道在草稿中）</td>
+        </tr>
+        <tr>
+          <td><strong>③ 按机器组/工位组</strong><br><span class="tag tag-new">强烈推荐</span></td>
+          <td><span class="score score-hi">★★★★★ 极高</span></td>
+          <td>工段自治，各班组（造型组/浇注组/机加组）独立领单，先发前道组、后发后道组</td>
+          <td>低：草稿行已有 <code>machineGroupId</code>，按组过滤 + 可选日期窗口即可</td>
+          <td>工位组可跨工序共用；建议配日期窗口，避免把未来数周草稿一次性全下发</td>
+        </tr>
+        <tr>
+          <td><strong>④ 跨工单按工序</strong><br><span class="tag tag-warn">需定口径</span></td>
+          <td><span class="score score-mid">★★★☆☆ 中等</span></td>
+          <td>按专业工艺批量集中领单（如把 10 张工单的所有“热处理”一次发出）</td>
+          <td>中：需以标准工序定义 <code>processId</code> 聚合，而非节点文本名</td>
+          <td>若工厂本质是“先发前几道再发后几道”，用 ②工单选工序 或 ③机器组 通常比跨单按工序名更清晰</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const MODES = [
+  {
+    id: 'work_part',
+    name: '按工单（可选工序）',
+    badge: '重点增强',
+    badgeClass: 'tag-new',
+    desc: '选定 1~N 张工单，并可只勾前几道工序下发',
+    scopeSnippet: 'workIds + partIds[]',
+    payload: {
+      scope: "work",
+      workIds: ["10086", "10087"],
+      partIds: ["P-01-制芯", "P-02-造型", "P-03-浇注"]
+    },
+    points: [
+      '与“生产时先排前几道、后道暂不排”完美契合：既支持预排阶段只排前几道，也支持全单预排后只下发前几道。',
+      '未勾选的后道工序：若已预排则保留在草稿批中待后续下发；若未预排则保持待排状态。',
+      '核心校验：选中某后道工序时，自动检查前道是否已下发/同批选中/有有效草稿覆盖。'
+    ]
+  },
+  {
+    id: 'group',
+    name: '按工位组 / 机器组',
+    badge: '高可行',
+    badgeClass: 'tag-new',
+    desc: '勾选特定工位组（可叠加日期窗），分批下发给班组',
+    scopeSnippet: 'machineGroupIds + dateRange?',
+    payload: {
+      scope: "machineGroup",
+      machineGroupIds: ["MG-造型组", "MG-浇注组"],
+      dateRange: ["2026-12-05", "2026-12-06"]
+    },
+    points: [
+      '契合车间工段负责制：先下发前道工位组（如制芯组、造型组），后道机加组/清理组择机再发。',
+      '后端 TaskScheduleEntry 已有 machineGroupId，Preview.queues 本就按工位组排序分组，几乎零摩擦。',
+      '强烈建议默认提供日期窗（如今日/明后两日/全部），防止误发远期预排任务。'
+    ]
+  },
+  {
+    id: 'day',
+    name: '按日期下发',
+    badge: '已有能力',
+    badgeClass: 'tag-ok',
+    desc: '选定某一天，把当天所有预排草稿统一转为正式任务',
+    scopeSnippet: 'executionDate',
+    payload: {
+      scope: "day",
+      executionDate: "2026-12-05"
+    },
+    points: [
+      '当前线上已有模式，完全保持原样兼容（scope="day" + executionDate）。',
+      '可在不破坏原契约的前提下，支持可选附加 machineGroupIds 过滤，实现“按日 × 按组”下发。',
+      '前道在其他日期的有效草稿已由现有 validateScopedCoverage 自动认可。'
+    ]
+  },
+  {
+    id: 'process',
+    name: '按工序下发',
+    badge: '需辨析语义',
+    badgeClass: 'tag-warn',
+    desc: '区分“工单前几道分段”与“跨工单按标准工序批量发”',
+    scopeSnippet: 'processIds + dateRange?',
+    payload: {
+      scope: "process",
+      processIds: ["PROC-造型", "PROC-浇注"],
+      dateRange: ["2026-12-05", "2026-12-07"]
+    },
+    points: [
+      '语义 A（单工单前 N 道）：归入「按工单选工序」+「只预排前几道」，最直观、最无歧义。',
+      '语义 B（跨工单按标准工序）：需依赖工序模板 processId 聚合，避免不同产品节点改名导致拆散。',
+      '若存在循环工序或同名多道工序（如粗车/精车），需展示道次区分或回退到工位组维度。'
+    ]
+  }
+];
+
+let activeId = 'work_part';
+
+function render() {
+  const cardsEl = document.getElementById('modeCards');
+  cardsEl.innerHTML = MODES.map(m => `
+    <div class="view-box ${m.id === activeId ? 'active' : ''}" data-id="${m.id}">
+      <div class="view-head">
+        <span class="view-name">${m.name}</span>
+        <span class="tag ${m.badgeClass}">${m.badge}</span>
+      </div>
+      <div class="view-desc">${m.desc}</div>
+      <div class="view-scope">${m.scopeSnippet}</div>
+    </div>
+  `).join('');
+
+  cardsEl.querySelectorAll('.view-box').forEach(el => {
+    el.addEventListener('click', () => { activeId = el.dataset.id; render(); });
+  });
+
+  const cur = MODES.find(m => m.id === activeId);
+  document.getElementById('inspector').innerHTML = `
+    <div>
+      <div class="ins-title">${cur.name} · 业务落地要点</div>
+      <ul class="ins-list">
+        ${cur.points.map(p => `<li><span class="dot"></span><span>${p}</span></li>`).join('')}
+      </ul>
+    </div>
+    <div>
+      <div class="ins-title">提交给统一后端的 DispatchScope 示例</div>
+      <div class="code-block">${JSON.stringify(cur.payload, null, 2)}</div>
+    </div>
+  `;
+}
+
+render();
+</script>
+</body>
+</html>

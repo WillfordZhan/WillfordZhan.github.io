@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BOM 套子 BOM vs 工序分段下发 vs 策略分段排程</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+  .title { font-size: 15.5px; font-weight: 700; }
+  .sub { font-size: 12px; color: var(--muted-foreground, #64748b); margin-top: 2px; }
+
+  /* 3-Scheme Cards */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 760px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    border: 1.5px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    background: var(--card, #ffffff);
+    padding: 13px; display: flex; flex-direction: column; gap: 8px;
+    position: relative;
+  }
+  .card.rec {
+    border-color: var(--primary, #2563eb);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #2563eb) 16%, transparent);
+  }
+  .c-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .c-name { font-weight: 700; font-size: 13.5px; }
+  .badge { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+  .b-rec { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); }
+  .b-ok { background: rgba(16, 185, 129, 0.14); color: #059669; }
+  .b-warn { background: rgba(245, 158, 11, 0.16); color: #d97706; }
+
+  .metric-list { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; }
+  .metric { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 4px; border-bottom: 1px dashed var(--border, #e2e8f0); }
+  .metric:last-child { border-bottom: none; padding-bottom: 0; }
+  .m-k { color: var(--muted-foreground, #64748b); }
+  .m-v { font-weight: 600; text-align: right; }
+  .v-good { color: #059669; }
+  .v-bad { color: #dc2626; }
+  .v-mid { color: #d97706; }
+  .verdict {
+    margin-top: auto; padding: 7px 9px; border-radius: 7px; font-size: 11.5px;
+    background: var(--muted, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+  }
+
+  /* Timeline Demo */
+  .panel {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    background: var(--card, #ffffff);
+    padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .p-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .p-title { font-weight: 700; font-size: 13.5px; }
+  .ctrl-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .pill {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--background, #ffffff);
+    color: var(--foreground, #334155); cursor: pointer;
+  }
+  .pill:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .pill.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); border-color: var(--primary, #2563eb); }
+
+  .gantt { display: flex; flex-direction: column; gap: 8px; overflow-x: auto; }
+  .g-row { display: grid; grid-template-columns: 145px repeat(8, minmax(64px, 1fr)); gap: 4px; align-items: center; }
+  .g-hdr { font-size: 11px; color: var(--muted-foreground, #64748b); text-align: center; font-weight: 600; padding: 4px 0; }
+  .g-wo { font-size: 11.5px; font-weight: 700; padding-right: 6px; }
+  .g-wo span { display: block; font-size: 10.5px; font-weight: 400; color: var(--muted-foreground, #64748b); }
+  .cell {
+    height: 36px; border-radius: 6px; border: 1px dashed var(--border, #e2e8f0);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 600; text-align: center; padding: 2px 4px;
+    background: var(--background, #ffffff);
+  }
+  .c-white { background: rgba(37, 99, 235, 0.13); border: 1px solid rgba(37, 99, 235, 0.45); color: #1d4ed8; }
+  .c-coat { background: rgba(14, 165, 233, 0.13); border: 1px solid rgba(14, 165, 233, 0.45); color: #0369a1; }
+  .c-buf { background: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(148,163,184,0.14) 4px, rgba(148,163,184,0.14) 8px); border: 1px dashed rgba(100,116,139,0.45); color: var(--muted-foreground, #64748b); }
+  .c-pour { background: rgba(234, 88, 12, 0.15); border: 1.5px solid rgba(234, 88, 12, 0.6); color: #c2410c; }
+  .c-post { background: rgba(16, 185, 129, 0.13); border: 1px solid rgba(16, 185, 129, 0.45); color: #047857; }
+  .c-due { border-right: 3px solid #dc2626 !important; }
+  .c-bad { background: rgba(220, 38, 38, 0.14); border: 1.5px solid #dc2626; color: #b91c1c; }
+
+  .note-box {
+    padding: 9px 12px; border-radius: 8px; font-size: 12px;
+    background: var(--muted, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+
+  /* Golden Rule Box */
+  .rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 680px) { .rule-grid { grid-template-columns: 1fr; } }
+  .rule {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 9px; padding: 11px 13px;
+    background: var(--muted, #f8fafc);
+  }
+  .rule h4 { font-size: 12.5px; margin-bottom: 5px; }
+  .rule ul { padding-left: 16px; font-size: 11.5px; color: var(--muted-foreground, #475569); display: flex; flex-direction: column; gap: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="title">消失模「白模倒排 + 浇注凑炉」架构选型对照</div>
+      <div class="sub">核心原则：用「排程/下发分段」解耦节奏差异，用「BOM 套子 BOM」解耦物料与库存（非 1:1 备库）</div>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="c-top">
+        <span class="c-name">方案 1 · BOM 套子 BOM</span>
+        <span class="badge b-warn">不推荐用于 1:1</span>
+      </div>
+      <div class="metric-list">
+        <div class="metric"><span class="m-k">BOM / 物料主数据</span><span class="m-v v-bad">翻倍（每件多建白模料+子BOM）</span></div>
+        <div class="metric"><span class="m-k">工单与进度追溯</span><span class="m-v v-bad">拆成 2 张工单，进度割裂</span></div>
+        <div class="metric"><span class="m-k">改量 / 取消 / 换版</span><span class="m-v v-bad">跨工单联动复杂，易错账</span></div>
+        <div class="metric"><span class="m-k">现场出入库操作</span><span class="m-v v-mid">易被迫多做“假入库/假领料”</span></div>
+        <div class="metric"><span class="m-k">适用场景</span><span class="m-v">通用砂模/毛坯预产备库</span></div>
+      </div>
+      <div class="verdict"><strong>本质：</strong>用“物料结构”硬解“排程节奏”问题，1:1 场景维护代价高。</div>
+    </div>
+
+    <div class="card">
+      <div class="c-top">
+        <span class="c-name">方案 2 · 单 BOM 分工序下发</span>
+        <span class="badge b-ok">可行 · 起步快</span>
+      </div>
+      <div class="metric-list">
+        <div class="metric"><span class="m-k">BOM / 物料主数据</span><span class="m-v v-good">1 套完整 BOM，零冗余</span></div>
+        <div class="metric"><span class="m-k">工单与进度追溯</span><span class="m-v v-good">1 张工单全链路 1:1 闭合</span></div>
+        <div class="metric"><span class="m-k">改量 / 取消 / 换版</span><span class="m-v v-good">单工单内天然一致</span></div>
+        <div class="metric"><span class="m-k">计划员日常操作</span><span class="m-v v-mid">需人工逐单勾选前几道工序</span></div>
+        <div class="metric"><span class="m-k">系统改造成本</span><span class="m-v v-good">最低（复用现有 Scope 内核）</span></div>
+      </div>
+      <div class="verdict"><strong>本质：</strong>方向完全正确；缺点是订单多时每次人工选工序略显繁琐。</div>
+    </div>
+
+    <div class="card rec">
+      <div class="c-top">
+        <span class="c-name">方案 3 · 单 BOM + 排程策略分段</span>
+        <span class="badge b-rec">最推荐 · 最泛化</span>
+      </div>
+      <div class="metric-list">
+        <div class="metric"><span class="m-k">BOM / 物料主数据</span><span class="m-v v-good">1 套 BOM，工序/组挂排程策略</span></div>
+        <div class="metric"><span class="m-k">白模/粘涂排发</span><span class="m-v v-good">按交期 − 缓冲期一键倒排下发</span></div>
+        <div class="metric"><span class="m-k">浇注排发</span><span class="m-v v-good">凑炉池看齐套状态合批下发</span></div>
+        <div class="metric"><span class="m-k">跨工厂泛化能力</span><span class="m-v v-good">全倒排 / 分段 / 凑炉通吃</span></div>
+        <div class="metric"><span class="m-k">与方案 2 关系</span><span class="m-v v-good">方案 2 是底层，方案 3 加自动规则</span></div>
+      </div>
+      <div class="verdict"><strong>本质：</strong>底层仍是“单 BOM + 分段下发”，只是把人工勾选升级为工序策略自动分段！</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="p-head">
+      <div class="p-title">方案 3 推演：两张同材质(QT450)工单如何做到「白模倒排 + 浇注凑炉」？</div>
+      <div class="ctrl-group">
+        <span>试调浇注凑炉日：</span>
+        <button class="pill" data-pour="5">D5 提前凑炉</button>
+        <button class="pill active" data-pour="6">D6 正常凑炉</button>
+        <button class="pill" data-pour="7">D7 延迟凑炉</button>
+      </div>
+    </div>
+
+    <div class="gantt" id="gantt"></div>
+    <div class="note-box" id="statusNote"></div>
+  </div>
+
+  <div class="rule-grid">
+    <div class="rule">
+      <h4>✅ 什么时候用「单 BOM + 工序分段下发 / 策略分段」</h4>
+      <ul>
+        <li>前道与后道始终是 <strong>1:1 绑定同一张订单/工单</strong>（如定制白模 → 浇注成品）</li>
+        <li>前道完工后直接流转到下道（或现场暂存晾干），<strong>不需要独立仓库账与通用备库</strong></li>
+        <li>核心痛点是<strong>前后道排程逻辑不同</strong>（无限产能倒排 vs 有限产能凑炉/外协等待）</li>
+      </ul>
+    </div>
+    <div class="rule">
+      <h4>✅ 什么时候才该用「BOM 套子 BOM」</h4>
+      <ul>
+        <li>子件是<strong>通用半成品/可预产备库</strong>（如标准砂模、通用泵体毛坯），生产 500 个供多张订单领用</li>
+        <li>子件与成品<strong>无强制 1:1 批次绑定</strong>，甚至可以单独销售、单独外购或走安全库存补货</li>
+        <li>需要严格的<strong>独立半成品物料编码、独立入库/领料单据和独立成本核算</strong></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+let pourDay = 6; // D5, D6, D7
+
+const ORDERS = [
+  { name: 'WO-01 泵体 (QT450)', due: 7, white: 3, coat: 4 },
+  { name: 'WO-02 阀盖 (QT450)', due: 8, white: 4, coat: 5 }
+];
+
+function render() {
+  const days = [1, 2, 3, 4, 5, 6, 7, 8];
+  const hdr = `<div class="g-row"><div class="g-hdr" style="text-align:left;">单工单完整工序链</div>${days.map(d => `<div class="g-hdr">D${d}</div>`).join('')}</div>`;
+  const conflicts = [];
+
+  const rows = ORDERS.map(o => {
+    const postDay = pourDay + 1;
+    const whiteConflict = pourDay <= o.coat;
+    const dueLate = postDay > o.due;
+    if (whiteConflict) conflicts.push(`${o.name} 粘涂 D${o.coat} 才完工，D${pourDay} 凑炉前道尚未齐套！`);
+    if (dueLate) conflicts.push(`${o.name} 清理在 D${postDay} 完成，超过交期 D${o.due}！`);
+
+    const cells = days.map(d => {
+      const dueCls = d === o.due ? 'c-due' : '';
+      if (d === o.white) return `<div class="cell c-white ${dueCls}">白模<br>倒排已发</div>`;
+      if (d === o.coat) return `<div class="cell c-coat ${dueCls}">粘涂烘干<br>倒排已发</div>`;
+      if (d === pourDay) return `<div class="cell ${whiteConflict ? 'c-bad' : 'c-pour'} ${dueCls}">🔥 凑炉浇注<br>${whiteConflict ? '前道未齐!' : '合批下发'}</div>`;
+      if (d === postDay) return `<div class="cell ${dueLate ? 'c-bad' : 'c-post'} ${dueCls}">清理打磨<br>${dueLate ? '超交期!' : '随炉顺排'}</div>`;
+      if (d > o.coat && d < pourDay) return `<div class="cell c-buf ${dueCls}">缓冲等待<br>晾干齐套</div>`;
+      return `<div class="cell ${dueCls}"></div>`;
+    }).join('');
+    return `<div class="g-row"><div class="g-wo">${o.name}<span>交期 D${o.due} · 红线</span></div>${cells}</div>`;
+  }).join('');
+
+  document.getElementById('gantt').innerHTML = hdr + rows;
+
+  const note = document.getElementById('statusNote');
+  if (conflicts.length === 0) {
+    note.innerHTML = `<span style="color:#059669; font-weight:700;">✓ 排程可行：</span><span>两张工单白模/粘涂先按交期倒排预发（留出缓冲期），D${pourDay} 将两单同材质 QT450 合批凑炉下发，均不超交期且前道齐套！</span>`;
+  } else {
+    note.innerHTML = `<span style="color:#dc2626; font-weight:700;">⚠ 约束告警：</span><span>${conflicts.join(' ｜ ')}</span>`;
+  }
+}
+
+document.querySelectorAll('[data-pour]').forEach(b => b.onclick = () => {
+  pourDay = Number(b.dataset.pour);
+  document.querySelectorAll('[data-pour]').forEach(x => x.classList.toggle('active', Number(x.dataset.pour) === pourDay));
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

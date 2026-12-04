@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方案 A · 统一任务下发中心（可配置聚合视角）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .shell {
+    max-width: 1020px; margin: 0 auto;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    background: var(--card, #ffffff);
+    overflow: hidden;
+  }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    background: var(--muted, #f8fafc);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .badge-a {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+  }
+  .title { font-weight: 700; font-size: 14.5px; }
+  .tabs {
+    display: flex; gap: 4px; background: var(--background, #ffffff);
+    padding: 3px; border-radius: 8px; border: 1px solid var(--border, #e2e8f0);
+  }
+  .tab {
+    border: none; background: transparent; color: var(--muted-foreground, #64748b);
+    padding: 5px 11px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.12s;
+  }
+  .tab:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .tab.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); }
+
+  .main { display: grid; grid-template-columns: 1.45fr 1fr; min-height: 410px; }
+  @media (max-width: 780px) { .main { grid-template-columns: 1fr; } }
+
+  .left { padding: 14px 16px; border-right: 1px solid var(--border, #e2e8f0); display: flex; flex-direction: column; gap: 12px; }
+  .right { padding: 14px 16px; background: var(--muted, #f8fafc); display: flex; flex-direction: column; gap: 10px; }
+
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hint { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .chip-group { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--background, #ffffff);
+    color: var(--foreground, #334155); cursor: pointer;
+  }
+  .chip:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+  .chip.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); border-color: var(--primary, #2563eb); }
+
+  /* Work Order Card with Operations */
+  .wo-card {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
+    background: var(--background, #ffffff); overflow: hidden;
+  }
+  .wo-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 9px 12px; border-bottom: 1px solid var(--border, #e2e8f0);
+    background: var(--muted, #f8fafc);
+  }
+  .wo-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .wo-code { font-family: var(--font-mono, monospace); font-weight: 700; font-size: 12px; }
+  .wo-prod { font-weight: 600; font-size: 12.5px; }
+  .wo-qty { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .mini-btn {
+    font-size: 11px; padding: 3px 8px; border-radius: 5px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--card, #ffffff);
+    color: var(--foreground, #334155); cursor: pointer;
+  }
+  .mini-btn:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); }
+
+  .ops-row { display: flex; align-items: stretch; gap: 6px; padding: 10px 12px; overflow-x: auto; }
+  .op-node {
+    flex: 1; min-width: 102px;
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 7px;
+    padding: 7px 8px; cursor: pointer; transition: all 0.12s;
+    display: flex; flex-direction: column; gap: 3px; position: relative;
+    background: var(--card, #ffffff);
+  }
+  .op-node.dispatched {
+    background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.4); cursor: default;
+  }
+  .op-node.unscheduled {
+    border-style: dashed; opacity: 0.65; cursor: not-allowed;
+  }
+  .op-node.selected {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--card, #ffffff));
+  }
+  .op-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .op-name { font-weight: 700; font-size: 12px; }
+  .op-sub { font-size: 10.5px; color: var(--muted-foreground, #64748b); }
+  .op-st { font-size: 10px; font-weight: 600; }
+  .st-done { color: #059669; }
+  .st-draft { color: var(--primary, #2563eb); }
+  .st-wait { color: var(--muted-foreground, #64748b); }
+  .arrow-sep { display: flex; align-items: center; color: var(--muted-foreground, #94a3b8); font-size: 12px; }
+
+  /* Group List */
+  .group-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grp-card {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 9px; padding: 11px;
+    background: var(--background, #ffffff); cursor: pointer; transition: all 0.12s;
+  }
+  .grp-card:hover { border-color: var(--primary, #2563eb); }
+  .grp-card.selected {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 7%, var(--card, #ffffff));
+  }
+  .grp-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .grp-name { font-weight: 700; font-size: 13px; }
+  .grp-cnt { font-size: 11px; font-weight: 700; color: var(--primary, #2563eb); }
+  .grp-items { display: flex; flex-direction: column; gap: 4px; }
+  .grp-item {
+    font-size: 11px; display: flex; justify-content: space-between;
+    padding: 3px 6px; border-radius: 4px; background: var(--muted, #f8fafc);
+  }
+
+  /* Preview Pane */
+  .preview-title { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+  .alert {
+    padding: 8px 10px; border-radius: 7px; font-size: 11.5px;
+    border: 1px solid transparent;
+  }
+  .alert-ok { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #047857; }
+  .alert-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: #b45309; }
+  .queue-card {
+    background: var(--card, #ffffff); border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .q-head { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; }
+  .q-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .q-pill {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 4px;
+    border: 1px solid var(--border, #e2e8f0);
+  }
+  .q-fixed { background: var(--muted, #f1f5f9); color: var(--muted-foreground, #64748b); }
+  .q-promote {
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb); font-weight: 600;
+  }
+  .q-remain { border-style: dashed; color: var(--muted-foreground, #64748b); }
+
+  .confirm-bar {
+    margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .btn-primary {
+    border: none; border-radius: 7px; padding: 8px 14px; font-weight: 700; font-size: 12.5px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff);
+    cursor: pointer;
+  }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  .toast {
+    font-size: 11.5px; padding: 6px 10px; border-radius: 6px;
+    background: rgba(16, 185, 129, 0.14); color: #059669; font-weight: 600;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div class="brand">
+      <span class="badge-a">方案 A</span>
+      <span class="title">统一任务下发中心 · 工厂可配置聚合视角</span>
+    </div>
+    <div class="tabs" id="viewTabs">
+      <button class="tab active" data-tab="work">按工单（可选工序）</button>
+      <button class="tab" data-tab="group">按工位组</button>
+      <button class="tab" data-tab="day">按日期</button>
+      <button class="tab" data-tab="process">按工序</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="left" id="leftPane"></div>
+    <div class="right" id="rightPane"></div>
+  </div>
+</div>
+
+<script>
+const TASKS = [
+  { id: 'T1', wo: 'WO-1204-01', prod: '泵体铸件', qty: '50件', seq: 1, op: '制芯', proc: '制芯', grp: '制芯组', mach: '制芯1#', date: '12-05', status: 'dispatched' },
+  { id: 'T2', wo: 'WO-1204-01', prod: '泵体铸件', qty: '50件', seq: 2, op: '造型', proc: '造型', grp: '造型组', mach: '造型A线', date: '12-05', status: 'draft' },
+  { id: 'T3', wo: 'WO-1204-01', prod: '泵体铸件', qty: '50件', seq: 3, op: '熔炼浇注', proc: '浇注', grp: '浇注组', mach: '2T中频炉', date: '12-05', status: 'draft' },
+  { id: 'T4', wo: 'WO-1204-01', prod: '泵体铸件', qty: '50件', seq: 4, op: '清理打磨', proc: '清理', grp: '后处理组', mach: '抛丸机1#', date: '12-06', status: 'draft' },
+  { id: 'T5', wo: 'WO-1204-01', prod: '泵体铸件', qty: '50件', seq: 5, op: 'CNC精加工', proc: '机加', grp: '机加组', mach: '未排程', date: '—', status: 'unscheduled' },
+
+  { id: 'T6', wo: 'WO-1204-02', prod: '阀体毛坯', qty: '120件', seq: 1, op: '造型', proc: '造型', grp: '造型组', mach: '造型B线', date: '12-05', status: 'draft' },
+  { id: 'T7', wo: 'WO-1204-02', prod: '阀体毛坯', qty: '120件', seq: 2, op: '熔炼浇注', proc: '浇注', grp: '浇注组', mach: '2T中频炉', date: '12-06', status: 'draft' },
+  { id: 'T8', wo: 'WO-1204-02', prod: '阀体毛坯', qty: '120件', seq: 3, op: '清理打磨', proc: '清理', grp: '后处理组', mach: '抛丸机2#', date: '12-06', status: 'draft' },
+  { id: 'T9', wo: 'WO-1204-02', prod: '阀体毛坯', qty: '120件', seq: 4, op: '热处理', proc: '热处理', grp: '热处理组', mach: '未排程', date: '—', status: 'unscheduled' }
+];
+
+let state = {
+  tab: 'work',
+  selectedIds: new Set(['T2', 'T3']),
+  selectedGroups: new Set(['造型组', '浇注组']),
+  groupDateFilter: '12-05',
+  selectedDay: '12-05',
+  selectedProcs: new Set(['造型']),
+  toastMsg: ''
+};
+
+function currentSelectedTasks() {
+  const drafts = TASKS.filter(t => t.status === 'draft');
+  if (state.tab === 'work') return drafts.filter(t => state.selectedIds.has(t.id));
+  if (state.tab === 'group') return drafts.filter(t => state.selectedGroups.has(t.grp) && (state.groupDateFilter === 'ALL' || t.date === state.groupDateFilter));
+  if (state.tab === 'day') return drafts.filter(t => t.date === state.selectedDay);
+  if (state.tab === 'process') return drafts.filter(t => state.selectedProcs.has(t.proc));
+  return [];
+}
+
+function checkPredecessorWarning(selected) {
+  const selSet = new Set(selected.map(t => t.id));
+  const warnings = [];
+  for (const t of selected) {
+    const prevDrafts = TASKS.filter(x => x.wo === t.wo && x.seq < t.seq && x.status === 'draft' && !selSet.has(x.id));
+    if (prevDrafts.length) {
+      warnings.push(`${t.wo}「${t.op}」的前道「${prevDrafts.map(x=>x.op).join('、')}」仍在草稿中（将依赖草稿覆盖或建议同批下发）`);
+    }
+  }
+  return warnings;
+}
+
+function renderLeft() {
+  const el = document.getElementById('leftPane');
+  if (state.tab === 'work') {
+    const wos = [...new Set(TASKS.map(t => t.wo))];
+    el.innerHTML = `
+      <div class="toolbar">
+        <span class="hint">点击工单内的草稿工序勾选；未排程的后道工序保留暂不排</span>
+        <div class="chip-group">
+          <button class="mini-btn" id="btnFront">一键选所有前道(造型/浇注)</button>
+          <button class="mini-btn" id="btnClear">清空选择</button>
+        </div>
+      </div>
+      ${wos.map(wo => {
+        const rows = TASKS.filter(t => t.wo === wo);
+        return `
+          <div class="wo-card">
+            <div class="wo-head">
+              <div class="wo-meta">
+                <span class="wo-code">${wo}</span>
+                <span class="wo-prod">${rows[0].prod}</span>
+                <span class="wo-qty">${rows[0].qty}</span>
+              </div>
+              <button class="mini-btn" data-select-wo="${wo}">全选已排工序</button>
+            </div>
+            <div class="ops-row">
+              ${rows.map((t, idx) => `
+                ${idx > 0 ? '<div class="arrow-sep">→</div>' : ''}
+                <div class="op-node ${t.status === 'dispatched' ? 'dispatched' : t.status === 'unscheduled' ? 'unscheduled' : state.selectedIds.has(t.id) ? 'selected' : ''}" data-op="${t.id}">
+                  <div class="op-top">
+                    <span class="op-name">${t.seq}. ${t.op}</span>
+                    ${t.status === 'draft' ? `<input type="checkbox" ${state.selectedIds.has(t.id) ? 'checked' : ''} tabindex="-1" />` : ''}
+                  </div>
+                  <div class="op-sub">${t.grp} · ${t.date}</div>
+                  <div class="op-st ${t.status === 'dispatched' ? 'st-done' : t.status === 'draft' ? 'st-draft' : 'st-wait'}">
+                    ${t.status === 'dispatched' ? '✓ 已下发' : t.status === 'draft' ? (state.selectedIds.has(t.id) ? '● 本次下发' : '○ 待发草稿') : '◌ 暂未预排'}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+    el.querySelectorAll('[data-op]').forEach(node => {
+      node.addEventListener('click', () => {
+        const t = TASKS.find(x => x.id === node.dataset.op);
+        if (!t || t.status !== 'draft') return;
+        if (state.selectedIds.has(t.id)) state.selectedIds.delete(t.id);
+        else state.selectedIds.add(t.id);
+        state.toastMsg = '';
+        renderAll();
+      });
+    });
+    el.querySelectorAll('[data-select-wo]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        TASKS.filter(t => t.wo === btn.dataset.selectWo && t.status === 'draft').forEach(t => state.selectedIds.add(t.id));
+        state.toastMsg = '';
+        renderAll();
+      });
+    });
+    document.getElementById('btnFront').onclick = () => {
+      state.selectedIds = new Set(TASKS.filter(t => t.status === 'draft' && (t.proc === '造型' || t.proc === '浇注')).map(t => t.id));
+      state.toastMsg = '';
+      renderAll();
+    };
+    document.getElementById('btnClear').onclick = () => { state.selectedIds.clear(); state.toastMsg = ''; renderAll(); };
+  } else if (state.tab === 'group') {
+    const groups = ['造型组', '浇注组', '后处理组', '机加组'];
+    el.innerHTML = `
+      <div class="toolbar">
+        <span class="hint">按工位组勾选，先发前道班组任务，后道班组后续再单独发</span>
+        <div class="chip-group">
+          ${['12-05', '12-06', 'ALL'].map(d => `<button class="chip ${state.groupDateFilter===d?'active':''}" data-gd="${d}">${d==='ALL'?'全部预排日期':d}</button>`).join('')}
+        </div>
+      </div>
+      <div class="group-grid">
+        ${groups.map(g => {
+          const items = TASKS.filter(t => t.grp === g && t.status === 'draft' && (state.groupDateFilter === 'ALL' || t.date === state.groupDateFilter));
+          const active = state.selectedGroups.has(g);
+          return `
+            <div class="grp-card ${active ? 'selected' : ''}" data-grp="${g}">
+              <div class="grp-top">
+                <span class="grp-name">${g}</span>
+                <span class="grp-cnt">${items.length} 项待发</span>
+              </div>
+              <div class="grp-items">
+                ${items.length ? items.map(it => `<div class="grp-item"><span>${it.wo} · ${it.op}</span><span>${it.date} ${it.mach}</span></div>`).join('')
+                  : '<div class="hint">当前日期窗口无待发草稿</div>'}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    el.querySelectorAll('[data-gd]').forEach(b => b.onclick = () => { state.groupDateFilter = b.dataset.gd; state.toastMsg=''; renderAll(); });
+    el.querySelectorAll('[data-grp]').forEach(c => c.onclick = () => {
+      const g = c.dataset.grp;
+      if (state.selectedGroups.has(g)) state.selectedGroups.delete(g); else state.selectedGroups.add(g);
+      state.toastMsg=''; renderAll();
+    });
+  } else if (state.tab === 'day') {
+    const days = ['12-05', '12-06'];
+    el.innerHTML = `
+      <div class="toolbar">
+        <span class="hint">现有按日下发模式：选定一个排程日期，将该日全部草稿一次转正</span>
+      </div>
+      <div class="group-grid">
+        ${days.map(d => {
+          const items = TASKS.filter(t => t.date === d && t.status === 'draft');
+          return `
+            <div class="grp-card ${state.selectedDay===d?'selected':''}" data-day="${d}">
+              <div class="grp-top">
+                <span class="grp-name">2026-${d}</span>
+                <span class="grp-cnt">${items.length} 项待发</span>
+              </div>
+              <div class="grp-items">
+                ${items.map(it => `<div class="grp-item"><span>${it.grp} · ${it.op}</span><span>${it.wo}</span></div>`).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    el.querySelectorAll('[data-day]').forEach(c => c.onclick = () => { state.selectedDay = c.dataset.day; state.toastMsg=''; renderAll(); });
+  } else {
+    const procs = ['造型', '浇注', '清理'];
+    el.innerHTML = `
+      <div class="toolbar">
+        <span class="hint">跨工单按标准工序聚合下发（按工艺模板 processId 归集）</span>
+      </div>
+      <div class="group-grid">
+        ${procs.map(p => {
+          const items = TASKS.filter(t => t.proc === p && t.status === 'draft');
+          return `
+            <div class="grp-card ${state.selectedProcs.has(p)?'selected':''}" data-proc="${p}">
+              <div class="grp-top">
+                <span class="grp-name">标准工序：${p}</span>
+                <span class="grp-cnt">${items.length} 张工单</span>
+              </div>
+              <div class="grp-items">
+                ${items.map(it => `<div class="grp-item"><span>${it.wo} (${it.prod})</span><span>${it.date} ${it.mach}</span></div>`).join('')}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    el.querySelectorAll('[data-proc]').forEach(c => c.onclick = () => {
+      const p = c.dataset.proc;
+      if (state.selectedProcs.has(p)) state.selectedProcs.delete(p); else state.selectedProcs.add(p);
+      state.toastMsg=''; renderAll();
+    });
+  }
+}
+
+function renderRight() {
+  const el = document.getElementById('rightPane');
+  const selected = currentSelectedTasks();
+  const warnings = checkPredecessorWarning(selected);
+  const byQueue = {};
+  const datesTouched = new Set(selected.map(t => t.date));
+  TASKS.filter(t => t.status !== 'unscheduled' && datesTouched.has(t.date)).forEach(t => {
+    const key = `${t.date} · ${t.grp} / ${t.mach}`;
+    (byQueue[key] ||= []).push(t);
+  });
+  const selIds = new Set(selected.map(t => t.id));
+
+  el.innerHTML = `
+    <div class="preview-title">
+      <span>通用队列影响预览（同一后端预览接口）</span>
+      <span style="font-size:11.5px; color:var(--primary,#2563eb);">已选 ${selected.length} 项</span>
+    </div>
+    ${selected.length === 0
+      ? `<div class="alert alert-warn">请在左侧选择至少 1 项待发预排任务</div>`
+      : warnings.length
+        ? `<div class="alert alert-warn"><strong>前道提示：</strong>${warnings[0]}</div>`
+        : `<div class="alert alert-ok"><strong>校验通过：</strong>前道覆盖与日期队列均无冲突，可安全下发</div>`
+    }
+    ${Object.entries(byQueue).map(([k, list]) => `
+      <div class="queue-card">
+        <div class="q-head"><span>${k}</span><span style="color:var(--muted-foreground,#64748b); font-weight:500;">下发后队列</span></div>
+        <div class="q-row">
+          ${list.map(t => {
+            if (t.status === 'dispatched') return `<span class="q-pill q-fixed">已发 ${t.wo.slice(-2)}·${t.op}</span>`;
+            if (selIds.has(t.id)) return `<span class="q-pill q-promote">转正 ${t.wo.slice(-2)}·${t.op}</span>`;
+            return `<span class="q-pill q-remain">留草稿 ${t.wo.slice(-2)}·${t.op}</span>`;
+          }).join('')}
+        </div>
+      </div>
+    `).join('')}
+    <div class="toast" id="toastBox" style="${state.toastMsg ? 'display:block' : ''}">${state.toastMsg}</div>
+    <div class="confirm-bar">
+      <span class="hint">未选草稿自动拆留原批次</span>
+      <button class="btn-primary" id="btnConfirm" ${selected.length===0?'disabled':''}>确认下发 (${selected.length})</button>
+    </div>
+  `;
+  const btn = document.getElementById('btnConfirm');
+  if (btn) btn.onclick = () => {
+    state.toastMsg = `✓ 已调用 dispatchTaskScheduleScope 下发 ${selected.length} 项任务，其余草稿保留待发`;
+    renderRight();
+  };
+}
+
+function renderAll() {
+  document.querySelectorAll('#viewTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+  renderLeft();
+  renderRight();
+}
+
+document.querySelectorAll('#viewTabs .tab').forEach(b => {
+  b.addEventListener('click', () => { state.tab = b.dataset.tab; state.toastMsg = ''; renderAll(); });
+});
+
+renderAll();
+</script>
+</body>
+</html>

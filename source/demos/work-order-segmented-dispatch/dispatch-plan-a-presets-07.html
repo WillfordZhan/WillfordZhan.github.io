@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方案 A 细化版 · 常用快捷组两步预排/下发 + 四重防漏护栏</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif);
+    background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .shell {
+    max-width: 1040px; margin: 0 auto;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 12px);
+    background: var(--card, #ffffff);
+    overflow: hidden;
+  }
+  /* Header */
+  .topbar {
+    padding: 12px 16px;
+    background: var(--muted, #f8fafc);
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .mode-switch {
+    display: inline-flex; padding: 3px; border-radius: 8px;
+    background: var(--background, #ffffff); border: 1px solid var(--border, #e2e8f0);
+  }
+  .mode-btn {
+    border: none; background: transparent; padding: 5px 12px; border-radius: 6px;
+    font-size: 12px; font-weight: 700; color: var(--muted-foreground, #64748b); cursor: pointer;
+  }
+  .mode-btn.active { background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); }
+
+  .health-pill {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(245, 158, 11, 0.15); color: #b45309;
+    border: 1px solid rgba(245, 158, 11, 0.35); font-weight: 600; cursor: pointer;
+  }
+
+  /* Quick Preset Bar */
+  .preset-bar {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: var(--card, #ffffff);
+  }
+  .preset-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .preset-btn {
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 9px;
+    padding: 8px 13px; background: var(--background, #ffffff);
+    color: var(--foreground, #0f172a); cursor: pointer;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    transition: all 0.14s; text-align: left;
+  }
+  .preset-btn:hover { background: var(--accent, #eff6ff); color: var(--accent-foreground, #1d4ed8); border-color: var(--primary, #2563eb); }
+  .preset-btn.active {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 9%, var(--card, #ffffff));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #2563eb) 16%, transparent);
+  }
+  .pb-top { font-weight: 700; font-size: 12.5px; display: flex; align-items: center; gap: 5px; }
+  .pb-sub { font-size: 10.5px; color: var(--muted-foreground, #64748b); }
+  .mini-ctrl {
+    font-size: 11.5px; padding: 5px 10px; border-radius: 7px;
+    border: 1px solid var(--border, #e2e8f0); background: var(--muted, #f8fafc);
+    color: var(--foreground, #334155); cursor: pointer;
+  }
+
+  /* Body Split */
+  .main { display: grid; grid-template-columns: 1.55fr 1fr; }
+  @media (max-width: 820px) { .main { grid-template-columns: 1fr; } }
+  .left { padding: 14px 16px; border-right: 1px solid var(--border, #e2e8f0); display: flex; flex-direction: column; gap: 12px; }
+  .right { padding: 14px 16px; background: var(--muted, #f8fafc); display: flex; flex-direction: column; gap: 10px; }
+
+  .guard-toggle {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border-radius: 8px;
+    background: var(--muted, #f8fafc); border: 1px solid var(--border, #e2e8f0);
+    font-size: 11.5px;
+  }
+
+  /* WO Card */
+  .wo {
+    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
+    background: var(--background, #ffffff); overflow: hidden;
+  }
+  .wo-hd {
+    padding: 8px 12px; background: var(--muted, #f8fafc);
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;
+  }
+  .wo-left { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .wo-code { font-family: var(--font-mono, monospace); font-weight: 700; font-size: 12px; }
+  .wo-prog {
+    font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: var(--card, #ffffff); border: 1px solid var(--border, #e2e8f0);
+    color: var(--muted-foreground, #475569);
+  }
+  .branch-tip {
+    margin: 8px 12px 0; padding: 6px 9px; border-radius: 6px; font-size: 11.5px;
+    background: rgba(14, 165, 233, 0.11); border: 1px solid rgba(14, 165, 233, 0.35);
+    color: #0369a1; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .branch-btn {
+    border: 1px solid rgba(14, 165, 233, 0.5); background: var(--card, #ffffff);
+    color: #0369a1; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 5px; cursor: pointer;
+  }
+
+  .ops { display: flex; align-items: stretch; gap: 6px; padding: 10px 12px; overflow-x: auto; }
+  .op {
+    flex: 1; min-width: 108px;
+    border: 1.5px solid var(--border, #e2e8f0); border-radius: 7px;
+    padding: 7px 8px; background: var(--card, #ffffff); cursor: pointer;
+    display: flex; flex-direction: column; gap: 3px; transition: all 0.12s;
+  }
+  .op.sel {
+    border-color: var(--primary, #2563eb);
+    background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--card, #ffffff));
+  }
+  .op.auto-added {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.10);
+  }
+  .op.err {
+    border-color: #dc2626;
+    background: rgba(220, 38, 38, 0.08);
+  }
+  .op-t { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 700; font-size: 12px; }
+  .op-g { font-size: 10.5px; color: var(--muted-foreground, #64748b); }
+  .op-flag { font-size: 10px; font-weight: 700; margin-top: 2px; }
+  .f-sel { color: var(--primary, #2563eb); }
+  .f-auto { color: #b45309; }
+  .f-err { color: #dc2626; }
+  .f-idle { color: var(--muted-foreground, #64748b); }
+  .arr { display: flex; align-items: center; color: var(--muted-foreground, #94a3b8); font-size: 12px; }
+
+  /* Right Guardrail & Preview */
+  .box {
+    background: var(--card, #ffffff); border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .box-t { font-weight: 700; font-size: 12.5px; display: flex; justify-content: space-between; align-items: center; }
+  .alert { padding: 8px 10px; border-radius: 7px; font-size: 11.5px; border: 1px solid transparent; }
+  .a-ok { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #047857; }
+  .a-warn { background: rgba(245, 158, 11, 0.13); border-color: rgba(245, 158, 11, 0.4); color: #b45309; }
+  .a-err { background: rgba(220, 38, 38, 0.11); border-color: rgba(220, 38, 38, 0.4); color: #b91c1c; }
+
+  .grp-sum { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag {
+    font-size: 11px; padding: 3px 8px; border-radius: 5px;
+    background: var(--muted, #f1f5f9); border: 1px solid var(--border, #e2e8f0);
+  }
+  .tag-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.4); color: #b45309; font-weight: 600; }
+
+  .foot {
+    margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border, #e2e8f0);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .btn-go {
+    border: none; border-radius: 7px; padding: 8px 14px; font-weight: 700; font-size: 12.5px;
+    background: var(--primary, #2563eb); color: var(--primary-foreground, #ffffff); cursor: pointer;
+  }
+  .btn-go:disabled { opacity: 0.4; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <strong>方案 A 细化 · 快捷工位组双步预排 / 下发</strong>
+      <div class="mode-switch">
+        <button class="mode-btn active" data-stage="preplan">① 预排程模式</button>
+        <button class="mode-btn" data-stage="dispatch">② 下发任务模式</button>
+      </div>
+    </div>
+    <span class="health-pill" id="coverageAlert">⚠ 覆盖率体检：热处理组/修模组未归入自定义组（兜底组已保护）</span>
+  </div>
+
+  <div class="preset-bar">
+    <div class="preset-group">
+      <button class="preset-btn active" data-preset="front">
+        <span class="pb-top">⚡ 点击 1：白模 + 粘涂</span>
+        <span class="pb-sub">自定义常用组 · 自动补全前道防断层</span>
+      </button>
+      <button class="preset-btn" data-preset="rest">
+        <span class="pb-top">🔥 点击 2：浇注及后续全部工序</span>
+        <span class="pb-sub">补集兜底语义 · 新增热处理/机加绝不漏尾</span>
+      </button>
+      <button class="preset-btn" data-preset="broken">
+        <span class="pb-top">🧪 模拟误操作：仅勾粘涂（漏白模）</span>
+        <span class="pb-sub">体验系统如何硬拦截前道缺失</span>
+      </button>
+    </div>
+    <button class="mini-ctrl" id="btnToggleAuto">前道自动补全：<strong id="autoState">开启</strong></button>
+  </div>
+
+  <div class="main">
+    <div class="left" id="leftArea"></div>
+    <div class="right" id="rightArea"></div>
+  </div>
+</div>
+
+<script>
+const WORKS = [
+  {
+    id: 'W1', code: 'WO-1205-01', name: '标准泵体 (50件)',
+    note: '标准 5 道工艺',
+    ops: [
+      { id: '1a', name: '白模', grp: '白模组', prev: [] },
+      { id: '1b', name: '粘涂', grp: '粘涂组', prev: ['1a'] },
+      { id: '1c', name: '浇注', grp: '浇注组', prev: ['1b'] },
+      { id: '1d', name: '落砂清理', grp: '清理组', prev: ['1c'] },
+      { id: '1e', name: '打磨', grp: '打磨组', prev: ['1d'] }
+    ]
+  },
+  {
+    id: 'W2', code: 'WO-1205-02', name: '复杂阀体 (30件)',
+    note: '中间多一道“修模(修模组)” + 尾部新增“热处理(热处理组)”',
+    ops: [
+      { id: '2a', name: '白模', grp: '白模组', prev: [] },
+      { id: '2b', name: '修模烘干', grp: '修模组', prev: ['2a'], outside: true },
+      { id: '2c', name: '粘涂', grp: '粘涂组', prev: ['2b'] },
+      { id: '2d', name: '浇注', grp: '浇注组', prev: ['2c'] },
+      { id: '2e', name: '热处理', grp: '热处理组', prev: ['2d'], outside: true }
+    ]
+  },
+  {
+    id: 'W3', code: 'WO-1205-03', name: '带芯叶轮 (20件)',
+    note: '含并行支线“制芯(制芯组)”与粘涂共同汇入浇注',
+    ops: [
+      { id: '3a', name: '白模', grp: '白模组', prev: [] },
+      { id: '3b', name: '粘涂', grp: '粘涂组', prev: ['3a'] },
+      { id: '3x', name: '制芯(并行)', grp: '制芯组', prev: [], parallel: true },
+      { id: '3c', name: '浇注', grp: '浇注组', prev: ['3b', '3x'] },
+      { id: '3d', name: '清理', grp: '清理组', prev: ['3c'] }
+    ]
+  }
+];
+
+const FRONT_GROUPS = new Set(['白模组', '粘涂组']);
+
+let stage = 'preplan';
+let activePreset = 'front';
+let autoCompletePrev = true;
+let manualSelected = new Set();
+let toast = '';
+
+function findOp(id) {
+  for (const w of WORKS) {
+    const f = w.ops.find(o => o.id === id);
+    if (f) return { work: w, op: f };
+  }
+  return null;
+}
+
+function getAllAncestors(opId, acc = new Set()) {
+  const hit = findOp(opId);
+  if (!hit) return acc;
+  for (const p of hit.op.prev) {
+    if (!acc.has(p)) {
+      acc.add(p);
+      getAllAncestors(p, acc);
+    }
+  }
+  return acc;
+}
+
+function applyPreset(preset) {
+  activePreset = preset;
+  manualSelected.clear();
+  toast = '';
+  if (preset === 'front') {
+    WORKS.forEach(w => w.ops.forEach(o => { if (FRONT_GROUPS.has(o.grp)) manualSelected.add(o.id); }));
+  } else if (preset === 'rest') {
+    // 模拟“第一批白模+粘涂已完成”，本次点选浇注及后续全部（补集语义）
+    WORKS.forEach(w => w.ops.forEach(o => { if (!FRONT_GROUPS.has(o.grp) && o.id !== '2b') manualSelected.add(o.id); }));
+  } else if (preset === 'broken') {
+    autoCompletePrev = false;
+    WORKS.forEach(w => w.ops.forEach(o => { if (o.grp === '粘涂组') manualSelected.add(o.id); }));
+  }
+  render();
+}
+
+function computeState() {
+  const autoAdded = new Set();
+  const missingPrevs = [];
+  const frontAlreadyDone = activePreset === 'rest';
+  const doneSet = new Set();
+  if (frontAlreadyDone) {
+    // 假设步骤1已经排/发完前段（含自动带出的2b）
+    ['1a','1b','2a','2b','2c','3a','3b'].forEach(id => doneSet.add(id));
+  }
+
+  const effective = new Set(manualSelected);
+  if (autoCompletePrev) {
+    for (const id of [...manualSelected]) {
+      for (const anc of getAllAncestors(id)) {
+        if (!doneSet.has(anc) && !manualSelected.has(anc)) {
+          effective.add(anc);
+          autoAdded.add(anc);
+        }
+      }
+    }
+  } else {
+    for (const id of [...manualSelected]) {
+      const { work, op } = findOp(id);
+      for (const p of op.prev) {
+        if (!doneSet.has(p) && !effective.has(p)) {
+          const pOp = findOp(p).op;
+          missingPrevs.push({ workCode: work.code, opId: id, opName: op.name, missName: pOp.name, missGrp: pOp.grp });
+        }
+      }
+    }
+  }
+
+  // 检查并行支线提醒（针对3x制芯）
+  const parallelTips = [];
+  WORKS.forEach(w => {
+    const hasSel = w.ops.some(o => effective.has(o.id));
+    if (!hasSel) return;
+    w.ops.forEach(o => {
+      if (o.parallel && !doneSet.has(o.id) && !effective.has(o.id)) {
+        parallelTips.push({ workId: w.id, op: o });
+      }
+    });
+  });
+
+  return { effective, autoAdded, missingPrevs, doneSet, parallelTips };
+}
+
+function render() {
+  document.getElementById('autoState').textContent = autoCompletePrev ? '开启' : '关闭(严格校验)';
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === activePreset));
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.stage === stage));
+
+  const { effective, autoAdded, missingPrevs, doneSet, parallelTips } = computeState();
+  const badOpIds = new Set(missingPrevs.map(x => x.opId));
+
+  document.getElementById('leftArea').innerHTML = WORKS.map(w => {
+    const doneCnt = w.ops.filter(o => doneSet.has(o.id)).length;
+    const pickCnt = w.ops.filter(o => effective.has(o.id)).length;
+    const tip = parallelTips.find(t => t.workId === w.id);
+    return `
+      <div class="wo">
+        <div class="wo-hd">
+          <div class="wo-left">
+            <span class="wo-code">${w.code}</span>
+            <strong>${w.name}</strong>
+            <span style="font-size:11px; color:var(--muted-foreground,#64748b);">${w.note}</span>
+          </div>
+          <span class="wo-prog">已完 ${doneCnt} · 本次 ${pickCnt} / 共 ${w.ops.length} 道</span>
+        </div>
+        ${tip ? `
+          <div class="branch-tip">
+            <span>💡 并行前道提醒：同单另有支线「${tip.op.name}（${tip.op.grp}）」待排，避免浇注前缺芯</span>
+            <button class="branch-btn" data-add-branch="${tip.op.id}">+ 顺带勾选</button>
+          </div>
+        ` : ''}
+        <div class="ops">
+          ${w.ops.map((o, idx) => {
+            const isDone = doneSet.has(o.id);
+            const isAuto = autoAdded.has(o.id);
+            const isSel = effective.has(o.id);
+            const isErr = badOpIds.has(o.id);
+            let cls = isErr ? 'err' : isAuto ? 'auto-added' : isSel ? 'sel' : '';
+            let flag = isDone
+              ? '<span class="op-flag" style="color:#059669">✓ 上一批已处理</span>'
+              : isErr
+                ? '<span class="op-flag f-err">✕ 缺少前道，拒绝!</span>'
+                : isAuto
+                  ? '<span class="op-flag f-auto">⚠ 依赖自动带出</span>'
+                  : isSel
+                    ? `<span class="op-flag f-sel">● 本次${stage==='preplan'?'预排':'下发'}</span>`
+                    : '<span class="op-flag f-idle">○ 留待下一批</span>';
+            return `
+              ${idx > 0 ? '<div class="arr">→</div>' : ''}
+              <div class="op ${cls}" data-op="${o.id}" style="${isDone?'opacity:0.55;cursor:default;':''}">
+                <div class="op-t"><span>${o.name}</span>${!isDone?`<input type="checkbox" ${isSel?'checked':''} tabindex="-1"/>`:''}</div>
+                <div class="op-g">${o.grp}${o.outside ? ' · 非本组' : ''}</div>
+                ${flag}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  document.querySelectorAll('[data-op]').forEach(el => el.onclick = () => {
+    const id = el.dataset.op;
+    if (doneSet.has(id)) return;
+    if (manualSelected.has(id)) manualSelected.delete(id); else manualSelected.add(id);
+    toast = '';
+    render();
+  });
+  document.querySelectorAll('[data-add-branch]').forEach(b => b.onclick = () => {
+    manualSelected.add(b.dataset.addBranch);
+    toast = '';
+    render();
+  });
+
+  // Right panel
+  const selOps = [...effective].map(id => findOp(id).op);
+  const grps = {};
+  selOps.forEach(o => { grps[o.grp] = (grps[o.grp] || 0) + 1; });
+  const autoList = [...autoAdded].map(id => findOp(id));
+  const remainTotal = WORKS.reduce((s, w) => s + w.ops.filter(o => !doneSet.has(o.id) && !effective.has(o.id)).length, 0);
+
+  document.getElementById('rightArea').innerHTML = `
+    <div class="box">
+      <div class="box-t">
+        <span>防漏排体检与依赖校验</span>
+        <span style="font-size:11px; color:var(--primary,#2563eb);">本次选中 ${selOps.length} 道</span>
+      </div>
+      ${missingPrevs.length > 0 ? `
+        <div class="alert a-err">
+          <strong>🔴 已拒绝（前道断层）：</strong><br/>
+          ${missingPrevs.slice(0,2).map(m => `${m.workCode} 选中「${m.opName}」但漏了前道「${m.missName} (${m.missGrp})」`).join('<br/>')}
+          <br/><span style="opacity:0.85;">后端 TaskCascade / validateScopedCoverage 同步拦截（422）</span>
+        </div>
+      ` : autoList.length > 0 ? `
+        <div class="alert a-warn">
+          <strong>⚠ 已自动防漏补齐 ${autoList.length} 个非本组工位：</strong><br/>
+          ${autoList.map(x => `${x.work.code} 补入「${x.op.name} (${x.op.grp})」`).join('、')}，避免跳过中间工位。
+        </div>
+      ` : `
+        <div class="alert a-ok">
+          <strong>✓ 前道闭包完整：</strong>所有选中工序的前道均已覆盖，无中间工位遗漏。
+        </div>
+      `}
+      <div style="font-size:11.5px; color:var(--muted-foreground,#64748b); margin-top:2px;">涉及工位组汇总：</div>
+      <div class="grp-sum">
+        ${Object.entries(grps).map(([g, c]) => `<span class="tag ${!FRONT_GROUPS.has(g) && activePreset==='front' ? 'tag-warn' : ''}">${g} × ${c}</span>`).join('') || '<span class="tag">暂无选中</span>'}
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-t"><span>整批覆盖进度（防漏尾）</span></div>
+      <div style="font-size:12px; color:var(--muted-foreground,#475569);">
+        本次执行后，这 3 张工单中仍有 <strong>${remainTotal} 道</strong> 工序待下一批处理
+        ${remainTotal === 0 ? '（🎉 全部工序已 100% 覆盖，含热处理/制芯等新增或并行工位！）' : '（可通过「点击 2：浇注及后续全部」一次兜底扫清）'}。
+      </div>
+    </div>
+
+    ${toast ? `<div class="alert a-ok">${toast}</div>` : ''}
+
+    <div class="foot">
+      <span style="font-size:11.5px; color:var(--muted-foreground,#64748b);">${stage==='preplan'?'保存为预排草稿':'转正式工位任务'}</span>
+      <button class="btn-go" id="btnExec" ${selOps.length===0 || missingPrevs.length>0 ? 'disabled' : ''}>
+        ${stage==='preplan' ? `确认预排 (${selOps.length}道)` : `确认下发 (${selOps.length}道)`}
+      </button>
+    </div>
+  `;
+
+  const btn = document.getElementById('btnExec');
+  if (btn) btn.onclick = () => {
+    toast = `✓ 已成功${stage==='preplan'?'预排保存':'下发'} ${selOps.length} 道工序任务（统一走现有后端校验与拆留草稿逻辑）`;
+    render();
+  };
+}
+
+document.querySelectorAll('.preset-btn').forEach(b => b.onclick = () => {
+  if (b.dataset.preset !== 'broken') autoCompletePrev = true;
+  applyPreset(b.dataset.preset);
+});
+document.querySelectorAll('.mode-btn').forEach(b => b.onclick = () => { stage = b.dataset.stage; toast = ''; render(); });
+document.getElementById('btnToggleAuto').onclick = () => { autoCompletePrev = !autoCompletePrev; toast = ''; render(); };
+
+applyPreset('front');
+</script>
+</body>
+</html>
