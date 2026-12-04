@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>子 BOM 嵌套与合并派工 · 业务逻辑与架构方案原型</title>
+<style>
+  :root {
+    --sb-urgent: #dc2626;
+    --sb-urgent-bg: rgba(220, 38, 38, 0.12);
+    --sb-high: #d97706;
+    --sb-high-bg: rgba(217, 119, 6, 0.12);
+    --sb-normal: #2563eb;
+    --sb-normal-bg: rgba(37, 99, 235, 0.12);
+    --sb-low: #64748b;
+    --sb-low-bg: rgba(100, 116, 139, 0.14);
+    --sb-ok: #16a34a;
+    --sb-ok-bg: rgba(22, 163, 74, 0.12);
+    --sb-sub: #7c3aed;
+    --sb-sub-bg: rgba(124, 58, 237, 0.12);
+    --sb-floor: #0f766e;
+    --sb-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--background, #f8fafc);
+    color: var(--foreground, #0f172a);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .num { font-variant-numeric: tabular-nums; }
+
+  .shell {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* Header */
+  .header {
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 14px 18px;
+    box-shadow: var(--sb-shadow);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .header-title-group h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .header-subtitle {
+    margin: 3px 0 0;
+    color: var(--muted-foreground, #64748b);
+    font-size: 12px;
+  }
+
+  .badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .pill-sub { background: var(--sb-sub-bg); color: var(--sb-sub); border-color: rgba(124, 58, 237, 0.25); }
+  .pill-ok { background: var(--sb-ok-bg); color: var(--sb-ok); border-color: rgba(22, 163, 74, 0.25); }
+  .pill-urgent { background: var(--sb-urgent-bg); color: var(--sb-urgent); border-color: rgba(220, 38, 38, 0.25); }
+  .pill-high { background: var(--sb-high-bg); color: var(--sb-high); border-color: rgba(217, 119, 6, 0.25); }
+  .pill-normal { background: var(--sb-normal-bg); color: var(--sb-normal); border-color: rgba(37, 99, 235, 0.25); }
+  .pill-low { background: var(--sb-low-bg); color: var(--sb-low); border-color: rgba(100, 116, 139, 0.25); }
+
+  /* Tabs */
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    background: var(--muted, #f1f5f9);
+    padding: 5px;
+    border-radius: var(--radius, 10px);
+    border: 1px solid var(--border, #e2e8f0);
+  }
+
+  .tab-btn {
+    flex: 1 1 180px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground, #64748b);
+    padding: 8px 12px;
+    border-radius: calc(var(--radius, 10px) - 3px);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .tab-btn:hover {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+  }
+
+  .tab-btn.active {
+    background: var(--card, #ffffff);
+    color: var(--foreground, #0f172a);
+    border-color: var(--border, #e2e8f0);
+    box-shadow: var(--sb-shadow);
+  }
+
+  .tab-panel { display: none; flex-direction: column; gap: 14px; }
+  .tab-panel.active { display: flex; }
+
+  .card {
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    padding: 14px 16px;
+    box-shadow: var(--sb-shadow);
+  }
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .card-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .muted { color: var(--muted-foreground, #64748b); }
+
+  /* Tab 1 Topology + Sandbox */
+  .topo-wrap {
+    position: relative;
+    overflow-x: auto;
+    padding: 4px 0;
+  }
+
+  .topo-grid {
+    display: grid;
+    grid-template-columns: minmax(250px, 1.05fr) 56px minmax(260px, 1fr) 56px minmax(280px, 1.15fr);
+    align-items: stretch;
+    gap: 0;
+    min-width: 880px;
+  }
+
+  .topo-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    justify-content: center;
+  }
+
+  .col-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .demand-node, .alloc-node {
+    background: var(--background, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 9px 11px;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+
+  .demand-node.urgent, .alloc-node.urgent { border-left: 3px solid var(--sb-urgent); }
+  .demand-node.high, .alloc-node.high { border-left: 3px solid var(--sb-high); }
+  .demand-node.normal, .alloc-node.normal { border-left: 3px solid var(--sb-normal); }
+  .demand-node.low, .alloc-node.low { border-left: 3px solid var(--sb-low); }
+
+  .node-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .node-code {
+    font-weight: 700;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .node-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+  }
+
+  .hub-box {
+    background: linear-gradient(180deg, rgba(124, 58, 237, 0.08), rgba(37, 99, 235, 0.05));
+    border: 1.5px solid rgba(124, 58, 237, 0.45);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    justify-content: center;
+  }
+
+  .hub-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--sb-sub);
+  }
+
+  .hub-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .stat-mini {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 7px;
+    padding: 6px 8px;
+  }
+
+  .stat-mini .lbl { font-size: 10.5px; color: var(--muted-foreground, #64748b); }
+  .stat-mini .val { font-size: 14px; font-weight: 700; margin-top: 1px; }
+
+  .route-chain {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    background: var(--card, #ffffff);
+    border: 1px dashed var(--border, #cbd5e1);
+    border-radius: 7px;
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+
+  .route-step {
+    background: var(--muted, #f1f5f9);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+
+  .route-step.final {
+    background: var(--sb-sub-bg);
+    color: var(--sb-sub);
+    border: 1px solid rgba(124, 58, 237, 0.3);
+  }
+
+  .compression-banner {
+    background: var(--sb-ok-bg);
+    color: var(--sb-ok);
+    border: 1px solid rgba(22, 163, 74, 0.25);
+    border-radius: 7px;
+    padding: 7px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .svg-connector {
+    width: 56px;
+    height: 100%;
+    min-height: 220px;
+    display: block;
+  }
+
+  /* Progress bars in alloc column */
+  .bar-track {
+    height: 9px;
+    width: 100%;
+    background: var(--muted, #e2e8f0);
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    margin: 5px 0 4px;
+  }
+
+  .bar-floor {
+    background: var(--sb-floor);
+    height: 100%;
+    transition: width 0.2s ease;
+  }
+
+  .bar-alloc {
+    background: var(--chart-1, #2563eb);
+    height: 100%;
+    transition: width 0.2s ease;
+  }
+
+  .bar-alloc.full {
+    background: var(--chart-2, #16a34a);
+  }
+
+  .legend-inline {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+  }
+
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 4px;
+  }
+
+  /* Controls */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+
+  .control-box {
+    background: var(--background, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 600;
+    font-size: 12px;
+  }
+
+  .slider-val {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--primary, #2563eb);
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary, #2563eb);
+    cursor: pointer;
+  }
+
+  .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .chip-btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .chip-btn:hover {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+    border-color: var(--ring, #3b82f6);
+  }
+
+  .chip-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+
+  .chip-btn.toggle-on {
+    background: var(--sb-sub-bg);
+    color: var(--sb-sub);
+    border-color: rgba(124, 58, 237, 0.45);
+  }
+
+  .formula-bar {
+    background: var(--muted, #f1f5f9);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .notice-banner {
+    background: var(--sb-high-bg);
+    color: var(--sb-high);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    border-radius: 7px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    display: none;
+  }
+  .notice-banner.show { display: block; }
+
+  /* Tab 2 Table & Cards */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--muted, #f1f5f9);
+    font-weight: 700;
+    color: var(--foreground, #0f172a);
+    white-space: nowrap;
+  }
+  tr.rec-col, td.rec-col, th.rec-col {
+    background: rgba(124, 58, 237, 0.05);
+  }
+
+  .score-bar-wrap {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+
+  .score-card {
+    border: 1px solid var(--border, #e2e8f0);
+    background: var(--background, #f8fafc);
+    border-radius: 8px;
+    padding: 11px;
+  }
+  .score-card.best {
+    border: 1.5px solid var(--sb-sub);
+    background: rgba(124, 58, 237, 0.04);
+  }
+
+  .mini-meter {
+    height: 7px;
+    background: var(--muted, #e2e8f0);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .mini-meter > span { display: block; height: 100%; border-radius: 999px; }
+
+  .anti-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+  }
+
+  .anti-card {
+    border: 1px solid rgba(220, 38, 38, 0.25);
+    background: var(--sb-urgent-bg);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+
+  /* Tab 3 Split */
+  .split-2 {
+    display: grid;
+    grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.35fr);
+    gap: 12px;
+  }
+
+  @media (max-width: 860px) {
+    .split-2 { grid-template-columns: 1fr; }
+  }
+
+  .anchor-item {
+    border: 1px solid var(--border, #e2e8f0);
+    background: var(--background, #f8fafc);
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+  }
+  .anchor-item:last-child { margin-bottom: 0; }
+  .anchor-file {
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    color: var(--primary, #2563eb);
+    font-weight: 700;
+  }
+
+  /* Tab 4 KPIs & Decisions */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+  }
+  .kpi-card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 9px;
+    padding: 12px 14px;
+    box-shadow: var(--sb-shadow);
+  }
+  .kpi-val {
+    font-size: 22px;
+    font-weight: 800;
+    margin: 4px 0 2px;
+    letter-spacing: -0.02em;
+  }
+
+  .roadmap {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+  }
+  .phase-box {
+    border: 1px solid var(--border, #e2e8f0);
+    background: var(--background, #f8fafc);
+    border-radius: 8px;
+    padding: 11px 12px;
+  }
+
+  .decision-item {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 8px;
+    background: var(--card, #ffffff);
+  }
+  .decision-head {
+    width: 100%;
+    text-align: left;
+    background: var(--background, #f8fafc);
+    border: none;
+    color: var(--foreground, #0f172a);
+    padding: 10px 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .decision-head:hover {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+  }
+  .decision-body {
+    display: none;
+    padding: 10px 12px;
+    border-top: 1px solid var(--border, #e2e8f0);
+    font-size: 12px;
+  }
+  .decision-item.open .decision-body { display: block; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-title-group">
+      <h1>
+        <span>子 BOM 嵌套复用、独立生产与合并派工 · 业务逻辑原型</span>
+        <span class="pill pill-sub">推荐方案三：共享子工单供给池</span>
+      </h1>
+      <p class="header-subtitle">
+        场景：铸造通用砂芯 <span class="mono">SC-01</span> 跨泵体/阀体/叶轮工艺复用，同时支持独立备库生产、合并派工报工与优先级确定性分配
+      </p>
+    </div>
+    <div class="badge-row">
+      <span class="pill pill-ok">代码基准：制造执行核心模块（已脱敏）</span>
+      <span class="pill pill-normal">守恒 &amp; 防抢占闭环验证</span>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tab-bar" role="tablist">
+    <button class="tab-btn active" data-tab="t1" onclick="switchTab('t1')">1. 业务全景流 &amp; 优先级演算沙盘</button>
+    <button class="tab-btn" data-tab="t2" onclick="switchTab('t2')">2. 三大架构方案对比矩阵</button>
+    <button class="tab-btn" data-tab="t3" onclick="switchTab('t3')">3. 现有代码约束 &amp; 数据模型 ER 图</button>
+    <button class="tab-btn" data-tab="t4" onclick="switchTab('t4')">4. 业务考核指标 &amp; 待拍板规则</button>
+  </div>
+
+  <!-- TAB 1: Sandbox -->
+  <section id="tab-t1" class="tab-panel active">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">实时供应链拓扑 &amp; 供给分配台账 <span class="pill pill-sub" id="strategyBadge">严格优先级瀑布（推荐）</span></h2>
+        <div class="legend-inline">
+          <span><i class="dot" style="background:var(--sb-floor)"></i>下游已合箱消耗锁定基线 (consumed_floor)</span>
+          <span><i class="dot" style="background:var(--chart-1,#2563eb)"></i>已分配待合箱</span>
+          <span><i class="dot" style="background:var(--chart-2,#16a34a)"></i>100% 齐套解锁</span>
+        </div>
+      </div>
+
+      <div class="topo-wrap">
+        <div class="topo-grid">
+          <!-- Left: Demands -->
+          <div class="topo-col" id="demandCol"></div>
+
+          <!-- SVG left->center -->
+          <svg class="svg-connector" id="svgLeft" viewBox="0 0 56 260" preserveAspectRatio="none"></svg>
+
+          <!-- Center: Consolidated Sub Work Order -->
+          <div class="topo-col">
+            <div class="col-label">
+              <span>共享子工单引擎</span>
+              <span class="mono">SUB_BOM_CONSOLIDATED</span>
+            </div>
+            <div class="hub-box">
+              <div class="hub-title">
+                <span>WO-SUB-SC01 · 通用砂芯</span>
+                <span class="pill pill-sub">合并 1 单</span>
+              </div>
+              <div class="route-chain">
+                <span class="route-step">混砂</span><span>→</span>
+                <span class="route-step">射芯</span><span>→</span>
+                <span class="route-step final">涂敷烘干 (末道)</span>
+              </div>
+              <div class="hub-stats">
+                <div class="stat-mini">
+                  <div class="lbl">池内总需求</div>
+                  <div class="val mono" id="hubTotalDemand">200 件</div>
+                </div>
+                <div class="stat-mini">
+                  <div class="lbl">冲抵半成品库存</div>
+                  <div class="val mono" id="hubStockUsed">20 件</div>
+                </div>
+                <div class="stat-mini">
+                  <div class="lbl">合并净生产计划</div>
+                  <div class="val mono" id="hubNetPlan">180 件</div>
+                </div>
+                <div class="stat-mini">
+                  <div class="lbl">总可用供给 (产出+库存)</div>
+                  <div class="val mono" id="hubTotalSupply" style="color:var(--sb-ok)">130 件</div>
+                </div>
+              </div>
+              <div class="compression-banner" id="hubCompression">
+                合并前 9 道后台任务 → 合并后 3 道任务（压缩 -67%）
+              </div>
+            </div>
+          </div>
+
+          <!-- SVG center->right -->
+          <svg class="svg-connector" id="svgRight" viewBox="0 0 56 260" preserveAspectRatio="none"></svg>
+
+          <!-- Right: Allocation & Unlock Status -->
+          <div class="topo-col" id="allocCol"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">交互演算控制台</h2>
+        <button class="chip-btn" onclick="resetSandbox()">重置默认场景</button>
+      </div>
+
+      <div id="floorNotice" class="notice-banner"></div>
+
+      <div class="controls-grid">
+        <div class="control-box">
+          <div class="slider-head">
+            <span>末道合并报工合格产出 (SC-01)</span>
+            <span class="slider-val mono" id="outputVal">110 件</span>
+          </div>
+          <input type="range" id="outputSlider" min="0" max="250" step="5" value="110" oninput="onSliderChange()" />
+          <div class="muted" style="font-size:11px;">拖动模拟现场一次合并报工审核通过的数量（0 ~ 250 件）</div>
+        </div>
+
+        <div class="control-box">
+          <div class="slider-head">
+            <span>冲抵半成品仓可用库存 (之前独立备库产出)</span>
+            <span class="slider-val mono" id="stockVal" style="color:var(--sb-sub)">20 件</span>
+          </div>
+          <input type="range" id="stockSlider" min="0" max="60" step="5" value="20" oninput="onSliderChange()" />
+          <div class="muted" style="font-size:11px;">支持单独下达备库单入库后，直接被后续订单池冲抵使用</div>
+        </div>
+
+        <div class="control-box">
+          <div class="slider-head"><span>优先级分配算法对比</span></div>
+          <div class="btn-group">
+            <button class="chip-btn active" data-strategy="waterfall" onclick="setStrategy('waterfall')">严格优先级瀑布 (推荐)</button>
+            <button class="chip-btn" data-strategy="proportional" onclick="setStrategy('proportional')">按权重比例分摊</button>
+            <button class="chip-btn" data-strategy="kitfirst" onclick="setStrategy('kitfirst')">最小缺口齐套优先</button>
+          </div>
+          <div class="muted" id="strategyDesc" style="font-size:11px;">按 SalesOrder.priority → 交期 → 下单序依次满足前一名再给下一名。</div>
+        </div>
+
+        <div class="control-box">
+          <div class="slider-head"><span>异常与边界场景注入</span></div>
+          <div class="btn-group">
+            <button class="chip-btn" id="btnSo3" onclick="toggleScenario('so3')">+ 紧急插单 SO-03 (50件·12-04)</button>
+            <button class="chip-btn" id="btnFloor" onclick="toggleScenario('floor')">SO-02 合箱已消耗 20 件 (防抢占)</button>
+            <button class="chip-btn" id="btnReduce" onclick="toggleScenario('reduce')">SO-01 提前减单 30 件 (释放)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="formula-bar" style="margin-top:12px;">
+        <div>
+          <strong>账实守恒等式：</strong>
+          <span class="mono" id="conservationFormula"></span>
+        </div>
+        <div id="invariantStatus" class="pill pill-ok">✔ 守恒 &amp; 已消耗下限防抢占校验通过</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: Architecture Comparison -->
+  <section id="tab-t2" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">三大方案综合评估与架构选型对比</h2>
+        <span class="pill pill-sub">结论：选择方案三，兼顾任务压缩、单独生产、合并报工与优先级防抢占</span>
+      </div>
+
+      <div class="score-bar-wrap" style="margin-bottom:14px;">
+        <div class="score-card">
+          <div style="display:flex;justify-content:space-between;font-weight:700;">
+            <span>方案一：静态展开 + 虚拟合并</span><span class="mono muted">54 / 100</span>
+          </div>
+          <div class="mini-meter"><span style="width:54%;background:var(--chart-3,#d97706)"></span></div>
+          <div class="muted" style="font-size:11.5px;margin-top:6px;">保留 N×M 个子 Job，不省后台算力；与独立备库割裂。</div>
+        </div>
+        <div class="score-card">
+          <div style="display:flex;justify-content:space-between;font-weight:700;">
+            <span>方案二：纯备库解耦 (MTS + 仓库)</span><span class="mono muted">62 / 100</span>
+          </div>
+          <div class="mini-meter"><span style="width:62%;background:var(--chart-1,#2563eb)"></span></div>
+          <div class="muted" style="font-size:11.5px;margin-top:6px;">强依赖高频出入库与手工领料，丧失订单联动与优先级穿透。</div>
+        </div>
+        <div class="score-card best">
+          <div style="display:flex;justify-content:space-between;font-weight:700;color:var(--sb-sub);">
+            <span>🏆 方案三：子 BOM 引用 + 共享子工单供给池</span><span class="mono">95 / 100</span>
+          </div>
+          <div class="mini-meter"><span style="width:95%;background:var(--sb-sub)"></span></div>
+          <div class="muted" style="font-size:11.5px;margin-top:6px;">后台任务 O(N×M)→O(M)，一次报工自动分摊，支持备库与优先级防抢占。</div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>评估维度</th>
+              <th>方案一：下达时静态展开 + 虚拟合卡</th>
+              <th>方案二：纯备库独立工单 + 仓库出入库</th>
+              <th class="rec-col">🏆 方案三：子 BOM 引用 + 共享供给池（推荐）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. 单独生产与库存关注</strong></td>
+              <td>一般：独立备库单与展开父工单是两套平行树</td>
+              <td>原生支持，但完全脱离父订单需求汇总</td>
+              <td class="rec-col"><strong>原生支持</strong>：子 BOM 本身即独立产品 BOM，可随时单开备库单、余量一键转半成品入库</td>
+            </tr>
+            <tr>
+              <td><strong>2. 跨 BOM 复用维护</strong></td>
+              <td>下达后彻底打平复制，后期版本追溯困难</td>
+              <td>需按物料主数据手动转仓，工艺结构无关联</td>
+              <td class="rec-col"><strong>一处修改，选择性下推</strong>：复用 <code>BomPush</code> 范式，快照冻结 + 显式升级未开工引用</td>
+            </tr>
+            <tr>
+              <td><strong>3. 工人端报工体验</strong></td>
+              <td>类似 <code>JointReports</code> 联合提交，后台仍拆写 N 笔</td>
+              <td>单张备库工单报工，但父单要另走领料单</td>
+              <td class="rec-col"><strong>1 张合并任务卡</strong>：工人只需录入 1 次合格/报废，自动完成跨工单台账分摊</td>
+            </tr>
+            <tr>
+              <td><strong>4. 后台任务与计算节省</strong></td>
+              <td><span class="pill pill-urgent">不省算力</span> 仍生成 N×M 条 <code>mfg_jobs</code> 与排程明细</td>
+              <td>省任务，但增加 N 张仓单与人工对账成本</td>
+              <td class="rec-col"><span class="pill pill-ok">真实减负</span> N 个父单仅生成 1 套 <code>ProductPart + Job</code>，排程与耗时算力降至 O(M)</td>
+            </tr>
+            <tr>
+              <td><strong>5. 优先级动态分配</strong></td>
+              <td>硬绑死在虚拟子 Job 上，插单重分配极复杂</td>
+              <td>需仓管员人工决定发给谁，无系统优先级规则</td>
+              <td class="rec-col"><strong>策略可插拔</strong>：按 <code>SalesOrder.priority</code> + 交期自动分配，且锁定已消耗防抢占</td>
+            </tr>
+            <tr>
+              <td><strong>6. 报工更正 / 撤回安全</strong></td>
+              <td>分摊回 N 张子 Job，任意父单结束都会阻断撤回</td>
+              <td>仓库已领出后更正报工易造成负库存</td>
+              <td class="rec-col"><strong>下限防线校验</strong>：只要更正后总产出 ≥ ∑已消耗下限即可安全重算，否则精准拦截</td>
+            </tr>
+            <tr>
+              <td><strong>7. 兼容现有代码架构</strong></td>
+              <td>需重写 <code>ScheduleCards</code> 与报工分摊状态机</td>
+              <td>需新增大量仓库强制过账（违背报工与仓储解耦）</td>
+              <td class="rec-col"><strong>增量式接入</strong>：仅在 2 张旧表加列 + 新增 2 张供给池/分配表，复用现有引擎</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">为什么排除方案一与方案二？三个典型工程反例</h2></div>
+      <div class="anti-grid">
+        <div class="anti-card">
+          <div style="font-weight:700;color:var(--sb-urgent);margin-bottom:4px;">反例 A：任务数量爆炸（方案一）</div>
+          <div style="font-size:12px;">20 个铸件销售单复用同一种 4 工序砂芯，方案一在数据库与 APS 队列中仍会创建 <strong>80 条 mfg_jobs</strong>，后续 <code>ExecutionProgress</code> 校验和班次排程仍要遍历 80 节点，无法满足“节省计算资源”诉求。</div>
+        </div>
+        <div class="anti-card">
+          <div style="font-weight:700;color:var(--sb-urgent);margin-bottom:4px;">反例 B：跨单撤回与父单结束死锁（方案一）</div>
+          <div style="font-size:12px;">若合并后父单 A 已结束（<code>ProductOrder.status = ended</code>），此时发现合并报工多报 5 件需要更正，方案一无法修改已冻结结束工单下的子 Job，导致整批更正卡死。</div>
+        </div>
+        <div class="anti-card">
+          <div style="font-weight:700;color:var(--sb-urgent);margin-bottom:4px;">反例 C：高频入出库违背解耦基线（方案二）</div>
+          <div style="font-size:12px;">系统文档明确约定“报工与仓储解耦，不自动入库”。方案二迫使砂芯每班次产出都必须做 ERP 成品入库 + 父工单领料出库，现场滞后会导致合箱无法报工。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Code Anchors & Schema ER -->
+  <section id="tab-t3" class="tab-panel">
+    <div class="split-2">
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">现有代码调研 5 大约束锚点</h2></div>
+        <div class="anchor-item">
+          <div class="anchor-file">1. Bom.java / NodeProperties.java / mfg_bom_parts</div>
+          <div style="font-size:12px;margin-top:3px;"><code>ManufacturingTree</code> 为单根树（根=成品），节点仅支持 <code>SEMI_FINISHED / RAW_MATERIAL</code>；<code>RAW_MATERIAL</code> 禁止含子节点或工序。<strong>缺口</strong>：无 <code>sub_bom_id</code> 引用列与跨 BOM 的 DAG 防环校验。</div>
+        </div>
+        <div class="anchor-item">
+          <div class="anchor-file">2. mfg_product_orders / OrderRelease.java / ProductStockInCommands.java</div>
+          <div style="font-size:12px;margin-top:3px;"><code>source_sales_item_id BIGINT NOT NULL</code> 强绑定销售行，导致无法直接下达独立备库生产单（MTS）；但 <code>mfg_product_stock_ins.sales_item_id</code> 已可空，具备独立入库基础。</div>
+        </div>
+        <div class="anchor-item">
+          <div class="anchor-file">3. ScheduleCards.java (L44-50) / ScopedScheduleDispatch / JointReports</div>
+          <div style="font-size:12px;margin-top:3px;"><code>mergeKeys()</code> 锁死 <code>[productId, bomId, bomVersionNo, sourceBomRevision, processId, operation]</code>，跨父 BOM 无法合卡；且下发仍拆建多个 <code>mfg_jobs</code>，<code>JointReports</code> 也需逐行报工。</div>
+        </div>
+        <div class="anchor-item">
+          <div class="anchor-file">4. ExecutionProgress.java / MaterialLedger.java</div>
+          <div style="font-size:12px;margin-top:3px;"><code>predecessorInputs()</code> 只读同工单子树；<code>MaterialLedger.captureReport()</code> 强制 <code>source.productOrderId == part.productOrderId</code>，阻断跨工单半成品直供合箱。</div>
+        </div>
+        <div class="anchor-item" style="border-color:rgba(22,163,74,0.35);background:var(--sb-ok-bg);">
+          <div class="anchor-file" style="color:var(--sb-ok);">5. 可直接复用的成熟底座（零重复造轮子）</div>
+          <div style="font-size:12px;margin-top:3px;"><code>mfg_sales_orders.priority</code>（四级枚举）、<code>BomPush / TemplateBomPropagation</code>（快照与选择性下推）、<code>ProductStockInCommands</code>（防重入库）、<code>10^8</code> 定点整数与 <code>Ratio</code> 精确比例。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">增量数据库 ER 关系蓝图</h2>
+          <span class="pill pill-normal">2 表加列 + 2 张新表</span>
+        </div>
+        <div style="overflow-x:auto;">
+          <svg viewBox="0 0 640 390" style="width:100%;min-width:520px;height:auto;display:block;">
+            <defs>
+              <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="#64748b"/>
+              </marker>
+            </defs>
+
+            <!-- Existing Modified: mfg_bom_parts -->
+            <g transform="translate(15,15)">
+              <rect width="195" height="92" rx="7" fill="var(--background,#f8fafc)" stroke="#2563eb" stroke-width="1.6"/>
+              <rect width="195" height="24" rx="7" fill="rgba(37,99,235,0.12)"/>
+              <text x="10" y="16" font-size="11" font-weight="700" fill="#2563eb">mfg_bom_parts (扩展快照)</text>
+              <text x="10" y="40" font-size="10" fill="currentColor">+ sub_bom_id (BIGINT NULL)</text>
+              <text x="10" y="55" font-size="10" fill="currentColor">+ sub_bom_version_no / revision</text>
+              <text x="10" y="70" font-size="10" fill="currentColor">+ supply_strategy (合并/展开/仅仓)</text>
+              <text x="10" y="84" font-size="9.5" fill="#64748b">同步快照至 sales_parts / product_parts</text>
+            </g>
+
+            <!-- Existing Modified: mfg_product_orders -->
+            <g transform="translate(15,145)">
+              <rect width="195" height="96" rx="7" fill="var(--background,#f8fafc)" stroke="#2563eb" stroke-width="1.6"/>
+              <rect width="195" height="24" rx="7" fill="rgba(37,99,235,0.12)"/>
+              <text x="10" y="16" font-size="11" font-weight="700" fill="#2563eb">mfg_product_orders (扩展类型)</text>
+              <text x="10" y="40" font-size="10" fill="currentColor">~ source_sales_item_id (改为 NULL)</text>
+              <text x="10" y="56" font-size="10" fill="currentColor">+ order_type: SALES | STOCK |</text>
+              <text x="10" y="70" font-size="10" fill="currentColor">  SUB_BOM_CONSOLIDATED</text>
+              <text x="10" y="86" font-size="9.5" fill="#64748b">共享子工单在此仅生成 1 套 Jobs</text>
+            </g>
+
+            <!-- New Table: mfg_sub_order_demands -->
+            <g transform="translate(245,45)">
+              <rect width="185" height="122" rx="7" fill="var(--background,#f8fafc)" stroke="#7c3aed" stroke-width="1.8"/>
+              <rect width="185" height="24" rx="7" fill="rgba(124,58,237,0.14)"/>
+              <text x="10" y="16" font-size="11" font-weight="700" fill="#7c3aed">mfg_sub_order_demands (新表)</text>
+              <text x="10" y="42" font-size="10" fill="currentColor">• id, tenant_id, sub_order_id</text>
+              <text x="10" y="57" font-size="10" fill="currentColor">• demand_source_type (ORDER/STOCK)</text>
+              <text x="10" y="72" font-size="10" fill="currentColor">• parent_order_id / parent_part_id</text>
+              <text x="10" y="87" font-size="10" fill="currentColor">• demand_amount (10^8 定点)</text>
+              <text x="10" y="102" font-size="10" fill="currentColor">• priority, due_date, pin_rank</text>
+              <text x="10" y="116" font-size="10" fill="currentColor">• status (ACTIVE/REDUCED/ENDED)</text>
+            </g>
+
+            <!-- New Table: mfg_sub_supply_allocations -->
+            <g transform="translate(245,210)">
+              <rect width="185" height="122" rx="7" fill="var(--background,#f8fafc)" stroke="#7c3aed" stroke-width="1.8"/>
+              <rect width="185" height="24" rx="7" fill="rgba(124,58,237,0.14)"/>
+              <text x="10" y="16" font-size="11" font-weight="700" fill="#7c3aed">mfg_sub_supply_allocations (新表)</text>
+              <text x="10" y="42" font-size="10" fill="currentColor">• id, demand_id, sub_order_id</text>
+              <text x="10" y="57" font-size="10" fill="currentColor">• allocated_amount (总分配量)</text>
+              <text x="10" y="72" font-size="10" fill="currentColor">• from_stock_amount (库存来源)</text>
+              <text x="10" y="87" font-size="10" fill="currentColor">• from_sub_order_amount (自产)</text>
+              <text x="10" y="102" font-size="10" fill="#0f766e" font-weight="700">• consumed_floor (防抢占锁定)</text>
+              <text x="10" y="116" font-size="10" fill="currentColor">• revision (乐观锁版本号)</text>
+            </g>
+
+            <!-- Reused Tables -->
+            <g transform="translate(460,45)">
+              <rect width="165" height="82" rx="7" fill="var(--background,#f8fafc)" stroke="#16a34a" stroke-width="1.4" stroke-dasharray="4 2"/>
+              <text x="10" y="18" font-size="11" font-weight="700" fill="#16a34a">复用：优先级与执行</text>
+              <text x="10" y="37" font-size="10" fill="currentColor">• mfg_sales_orders.priority</text>
+              <text x="10" y="52" font-size="10" fill="currentColor">• mfg_jobs (仅1套合并任务)</text>
+              <text x="10" y="67" font-size="10" fill="currentColor">• mfg_reports (1次合并报工)</text>
+            </g>
+
+            <g transform="translate(460,210)">
+              <rect width="165" height="90" rx="7" fill="var(--background,#f8fafc)" stroke="#16a34a" stroke-width="1.4" stroke-dasharray="4 2"/>
+              <text x="10" y="18" font-size="11" font-weight="700" fill="#16a34a">复用：余量入库与解锁</text>
+              <text x="10" y="37" font-size="10" fill="currentColor">• ExecutionProgress 读分配</text>
+              <text x="10" y="52" font-size="10" fill="currentColor">• MaterialLedger 记关联来源</text>
+              <text x="10" y="67" font-size="10" fill="currentColor">• mfg_product_stock_ins</text>
+              <text x="10" y="81" font-size="9.5" fill="#64748b">(余量直接转半成品入库)</text>
+            </g>
+
+            <!-- Arrows -->
+            <path d="M 112 107 L 112 142" stroke="#64748b" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+            <path d="M 210 175 L 242 110" stroke="#7c3aed" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+            <path d="M 210 205 L 242 255" stroke="#7c3aed" stroke-width="1.5" fill="none" marker-end="url(#arr)"/>
+            <path d="M 337 167 L 337 207" stroke="#7c3aed" stroke-width="1.6" fill="none" marker-end="url(#arr)"/>
+            <path d="M 460 85 L 433 85" stroke="#16a34a" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+            <path d="M 430 270 L 457 255" stroke="#16a34a" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+
+            <text x="15" y="366" font-size="10.5" fill="#64748b" font-weight="600">
+              并发防死锁铁律：所有跨工单写事务按固定顺序加行锁 — ① 共享子工单 id → ② 按 parent_order_id 升序锁定关联父工单
+            </text>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: KPIs, Roadmap & Open Decisions -->
+  <section id="tab-t4" class="tab-panel">
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="muted" style="font-size:11.5px;font-weight:600;">1. 后台任务 &amp; 排程算力压缩率</div>
+        <div class="kpi-val mono" style="color:var(--sb-sub)">60% ~ 85%</div>
+        <div class="muted" style="font-size:11.5px;">N 个跨BOM父单复用同一砂芯时，<code>mfg_jobs</code> 数量从 N×M 降至 M；排程卡片与 <code>ExecutionProgress</code> 遍历耗时同步下降。</div>
+      </div>
+      <div class="kpi-card">
+        <div class="muted" style="font-size:11.5px;font-weight:600;">2. 工人端报工单据降幅</div>
+        <div class="kpi-val mono" style="color:var(--sb-ok)">≥ 70%</div>
+        <div class="muted" style="font-size:11.5px;">原本需按 N 个销售工单分别点选报工，合并后 1 张共享任务卡一次报工即可完成产出归集与自动分摊。</div>
+      </div>
+      <div class="kpi-card">
+        <div class="muted" style="font-size:11.5px;font-weight:600;">3. 高优订单首件齐套提速</div>
+        <div class="kpi-val mono" style="color:var(--sb-urgent)">30% ~ 50%</div>
+        <div class="muted" style="font-size:11.5px;">摆脱"平均分摊导致高优与低优均不齐套"困局，<code>urgent</code> 订单优先获得前 100 件砂芯并立即解锁下游合箱。</div>
+      </div>
+      <div class="kpi-card">
+        <div class="muted" style="font-size:11.5px;font-weight:600;">4. 账实守恒 &amp; 零回归红线</div>
+        <div class="kpi-val mono" style="color:var(--primary,#2563eb)">100%</div>
+        <div class="muted" style="font-size:11.5px;">任意时刻满足 <code>∑allocated + surplus == supply</code> 且 <code>allocated ≥ consumed_floor</code>；普通无子 BOM 订单 100% 保持原行为。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">分阶段渐进落地路线图</h2></div>
+      <div class="roadmap">
+        <div class="phase-box">
+          <div style="font-weight:700;margin-bottom:4px;"><span class="pill pill-sub">V1 最小可用闭环</span></div>
+          <ul style="margin:6px 0 0;padding-left:16px;font-size:12px;">
+            <li>支持单层子 BOM 嵌套引用 + 防环校验 + 被引用反查</li>
+            <li>支持独立备库生产单（<code>source_sales_item_id</code> 可空）及末道转入库</li>
+            <li>下达时同批次勾选多个父需求合并生成 1 张共享子工单</li>
+            <li>一次报工 + 严格优先级瀑布自动分摊 + <code>consumed_floor</code> 锁定</li>
+          </ul>
+        </div>
+        <div class="phase-box">
+          <div style="font-weight:700;margin-bottom:4px;"><span class="pill pill-normal">V2 库存冲抵 &amp; 动态合单</span></div>
+          <ul style="margin:6px 0 0;padding-left:16px;font-size:12px;">
+            <li>下达前自动检测并可选冲抵半成品仓可用库存</li>
+            <li>支持对未报工完的共享子工单在时间窗内"追加并入新父需求"</li>
+            <li>父单提前减单/结束自动释放余量给下一顺位或转备库入库</li>
+            <li>子 BOM 修订升级走 <code>BomPush</code> 选择性下推</li>
+          </ul>
+        </div>
+        <div class="phase-box">
+          <div style="font-weight:700;margin-bottom:4px;"><span class="pill pill-ok">V3 多层递归 &amp; 排程联动</span></div>
+          <ul style="margin:6px 0 0;padding-left:16px;font-size:12px;">
+            <li>支持多级子 BOM 嵌套（上限 5 层）自底向上拓扑合并下达</li>
+            <li>与 APS 预排程 <code>ScheduleCards</code> 打通：根据子工单预计完工时间反推父工单最早合箱开工日</li>
+            <li>共享子工单报废触发基于未锁剩余量的智能补排建议</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">待与业务方拍板的 5 个关键规则（点击展开权衡分析）</h2>
+        <span class="muted" style="font-size:11.5px;">所有规则均已内置推荐默认值，V1 可先按默认落地并留配置开关</span>
+      </div>
+      <div id="decisionList"></div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // --- Tab switching ---
+  function switchTab(id) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + id));
+  }
+
+  // --- Sandbox State & Engine ---
+  const state = {
+    output: 110,
+    stock: 20,
+    strategy: 'waterfall',
+    includeSo3: false,
+    so2Floor: false,
+    so1Reduced: false
+  };
+
+  const PRIORITIES = {
+    urgent: { label: '紧急', rank: 1, weight: 4, cls: 'urgent' },
+    high:   { label: '高优', rank: 2, weight: 3, cls: 'high' },
+    normal: { label: '普通', rank: 3, weight: 2, cls: 'normal' },
+    low:    { label: '备库', rank: 4, weight: 1, cls: 'low' }
+  };
+
+  const STRATEGY_DESC = {
+    waterfall: '严格优先级瀑布：先锁定各单已消耗下限，剩余供给按「紧急 > 高优 > 普通 > 备库」，同级按「交期早优先 → FIFO」依次满足。',
+    proportional: '按权重比例分摊：先锁定已消耗下限，剩余供给按权重（紧急4 : 高3 : 普2 : 备1）以最大余数整数配平分摊，确保所有单均能启动。',
+    kitfirst: '最小缺口齐套优先：先锁定已消耗下限，优先填满剩余缺口最小的工单以尽快产出成套成品，同缺口再看优先级。'
+  };
+
+  const STRATEGY_BADGE = {
+    waterfall: '严格优先级瀑布（推荐）',
+    proportional: '按权重比例分摊',
+    kitfirst: '最小缺口齐套优先'
+  };
+
+  function buildDemands() {
+    const list = [];
+    if (state.includeSo3) {
+      list.push({
+        id: 'SO-03', name: '叶轮铸件 C (急插单)', wo: 'WO-C', priority: 'urgent',
+        due: '12-04', seq: 4, demand: 50, floor: 0
+      });
+    }
+    list.push({
+      id: 'SO-01', name: '泵体铸件 A', wo: 'WO-A', priority: 'urgent',
+      due: '12-05', seq: 1, demand: state.so1Reduced ? 70 : 100, floor: 0
+    });
+    list.push({
+      id: 'SO-02', name: '阀体铸件 B', wo: 'WO-B', priority: 'normal',
+      due: '12-08', seq: 2, demand: 60, floor: state.so2Floor ? 20 : 0
+    });
+    list.push({
+      id: 'MTS-01', name: 'SC-01 通用砂芯备库', wo: 'WO-MTS', priority: 'low',
+      due: '12-12', seq: 3, demand: 40, floor: 0
+    });
+    return list;
+  }
+
+  function allocate(demands, output, stock, strategy) {
+    const totalFloor = demands.reduce((acc, d) => acc + Math.min(d.demand, d.floor), 0);
+    let clampedOutput = output;
+    let notice = '';
+    if (clampedOutput + stock < totalFloor) {
+      clampedOutput = Math.max(0, totalFloor - stock);
+      notice = `已触发防超扣/撤回保护：下游合箱已消耗锁定 ${totalFloor} 件，末道有效供给自动保护不低于 ${totalFloor} 件。`;
+    }
+    const totalSupply = clampedOutput + stock;
+
+    // Phase 1: lock consumed floor
+    const alloc = {};
+    demands.forEach(d => {
+      alloc[d.id] = Math.min(d.demand, d.floor);
+    });
+    let pool = totalSupply - totalFloor;
+
+    const cmpWaterfall = (a, b) => {
+      const ra = PRIORITIES[a.priority].rank, rb = PRIORITIES[b.priority].rank;
+      if (ra !== rb) return ra - rb;
+      if (a.due !== b.due) return a.due.localeCompare(b.due);
+      return a.seq - b.seq;
+    };
+
+    if (strategy === 'waterfall') {
+      const sorted = [...demands].sort(cmpWaterfall);
+      for (const d of sorted) {
+        const cap = d.demand - alloc[d.id];
+        const give = Math.min(cap, pool);
+        alloc[d.id] += give;
+        pool -= give;
+      }
+    } else if (strategy === 'kitfirst') {
+      const sorted = [...demands].sort((a, b) => {
+        const gapA = a.demand - alloc[a.id];
+        const gapB = b.demand - alloc[b.id];
+        if (gapA !== gapB) return gapA - gapB;
+        return cmpWaterfall(a, b);
+      });
+      for (const d of sorted) {
+        const cap = d.demand - alloc[d.id];
+        const give = Math.min(cap, pool);
+        alloc[d.id] += give;
+        pool -= give;
+      }
+    } else if (strategy === 'proportional') {
+      let guard = 0;
+      while (pool > 0 && guard++ < 10) {
+        const active = demands.filter(d => d.demand - alloc[d.id] > 0);
+        if (!active.length) break;
+        const totalCap = active.reduce((s, d) => s + (d.demand - alloc[d.id]), 0);
+        if (pool >= totalCap) {
+          active.forEach(d => { alloc[d.id] = d.demand; });
+          pool -= totalCap;
+          break;
+        }
+        const sumW = active.reduce((s, d) => s + PRIORITIES[d.priority].weight, 0);
+        const shares = active.map(d => {
+          const cap = d.demand - alloc[d.id];
+          const exact = (pool * PRIORITIES[d.priority].weight) / sumW;
+          const base = Math.min(cap, Math.floor(exact));
+          return { d, cap, base, rem: base < cap ? exact - base : -1 };
+        });
+        let usedThisRound = 0;
+        shares.forEach(s => {
+          alloc[s.d.id] += s.base;
+          usedThisRound += s.base;
+        });
+        pool -= usedThisRound;
+        if (pool > 0) {
+          shares.sort((a, b) => {
+            if (b.rem !== a.rem) return b.rem - a.rem;
+            return cmpWaterfall(a.d, b.d);
+          });
+          for (const s of shares) {
+            if (pool <= 0) break;
+            if (alloc[s.d.id] < s.d.demand) {
+              alloc[s.d.id] += 1;
+              pool -= 1;
+            }
+          }
+        }
+      }
+    }
+
+    // Attribute source (stock vs sub-order output) deterministically
+    let remStock = stock;
+    const rows = demands.map(d => {
+      const a = alloc[d.id];
+      const f = Math.min(d.demand, d.floor);
+      const fromStock = Math.min(a, remStock);
+      remStock -= fromStock;
+      const fromProd = a - fromStock;
+      return { ...d, allocated: a, floorLocked: f, fromStock, fromProd };
+    });
+
+    const allocatedSum = rows.reduce((s, r) => s + r.allocated, 0);
+    const surplus = totalSupply - allocatedSum;
+
+    return { rows, totalSupply, clampedOutput, stock, allocatedSum, surplus, notice };
+  }
+
+  function renderConnectors(count) {
+    const svgL = document.getElementById('svgLeft');
+    const svgR = document.getElementById('svgRight');
+    const h = Math.max(240, count * 76);
+    svgL.setAttribute('viewBox', `0 0 56 ${h}`);
+    svgR.setAttribute('viewBox', `0 0 56 ${h}`);
+    let pathL = '', pathR = '';
+    const midY = h / 2;
+    for (let i = 0; i < count; i++) {
+      const y = ((i + 0.5) / count) * h;
+      pathL += `<path d="M 2 ${y} C 28 ${y}, 28 ${midY}, 54 ${midY}" fill="none" stroke="rgba(124,58,237,0.45)" stroke-width="2" />`;
+      pathL += `<circle cx="5" cy="${y}" r="3" fill="#7c3aed"/>`;
+      pathR += `<path d="M 2 ${midY} C 28 ${midY}, 28 ${y}, 54 ${y}" fill="none" stroke="rgba(37,99,235,0.5)" stroke-width="2" />`;
+      pathR += `<circle cx="51" cy="${y}" r="3" fill="#2563eb"/>`;
+    }
+    svgL.innerHTML = pathL;
+    svgR.innerHTML = pathR;
+  }
+
+  function renderSandbox() {
+    const demands = buildDemands();
+    const res = allocate(demands, state.output, state.stock, state.strategy);
+    if (res.clampedOutput !== state.output) {
+      state.output = res.clampedOutput;
+      document.getElementById('outputSlider').value = state.output;
+    }
+
+    document.getElementById('outputVal').textContent = state.output + ' 件';
+    document.getElementById('stockVal').textContent = state.stock + ' 件';
+    document.getElementById('strategyBadge').textContent = STRATEGY_BADGE[state.strategy];
+    document.getElementById('strategyDesc').textContent = STRATEGY_DESC[state.strategy];
+
+    const noticeEl = document.getElementById('floorNotice');
+    if (res.notice) {
+      noticeEl.textContent = res.notice;
+      noticeEl.classList.add('show');
+    } else {
+      noticeEl.classList.remove('show');
+    }
+
+    // Demand Column
+    const demandCol = document.getElementById('demandCol');
+    const totalDem = demands.reduce((s, d) => s + d.demand, 0);
+    demandCol.innerHTML = `
+      <div class="col-label">
+        <span>需求来源（父工单 / 备库）</span>
+        <span class="mono">${demands.length} 笔需求</span>
+      </div>
+      ${demands.map(d => {
+        const p = PRIORITIES[d.priority];
+        return `
+          <div class="demand-node ${p.cls}">
+            <div class="node-top">
+              <span class="node-code">${d.id} · ${d.name}</span>
+              <span class="pill pill-${p.cls}">${p.label}</span>
+            </div>
+            <div class="node-meta">
+              <span>交期 <strong class="mono">${d.due}</strong></span>
+              <span>需 SC-01 <strong class="mono">${d.demand}</strong> 件</span>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    // Hub
+    const stockUsed = Math.min(state.stock, totalDem);
+    const netPlan = Math.max(0, totalDem - state.stock);
+    const beforeJobs = demands.length * 3;
+    const compressPct = Math.round(((beforeJobs - 3) / beforeJobs) * 100);
+    document.getElementById('hubTotalDemand').textContent = totalDem + ' 件';
+    document.getElementById('hubStockUsed').textContent = state.stock + ' 件';
+    document.getElementById('hubNetPlan').textContent = netPlan + ' 件';
+    document.getElementById('hubTotalSupply').textContent = res.totalSupply + ' 件';
+    document.getElementById('hubCompression').textContent =
+      `合并前 ${beforeJobs} 道后台任务 → 合并后 3 道任务（后台压缩 -${compressPct}%）`;
+
+    renderConnectors(demands.length);
+
+    // Allocation Column
+    const allocCol = document.getElementById('allocCol');
+    allocCol.innerHTML = `
+      <div class="col-label">
+        <span>实时分配台账 &amp; 下游合箱解锁</span>
+        <span class="mono">余量入库：${res.surplus} 件</span>
+      </div>
+      ${res.rows.map(r => {
+        const p = PRIORITIES[r.priority];
+        const floorPct = Math.round((r.floorLocked / r.demand) * 100);
+        const remAllocPct = Math.max(0, Math.round(((r.allocated - r.floorLocked) / r.demand) * 100));
+        const isFull = r.allocated >= r.demand;
+        const canAssemble = Math.max(0, r.allocated - r.floorLocked);
+        let statusPill = '<span class="pill pill-low">待供给</span>';
+        if (isFull) statusPill = '<span class="pill pill-ok">100% 齐套 · 已解锁</span>';
+        else if (r.allocated > 0) statusPill = `<span class="pill pill-high">部分供给 · 可合箱 ${canAssemble}</span>`;
+        return `
+          <div class="alloc-node ${p.cls}">
+            <div class="node-top">
+              <span class="node-code">${r.wo} (${r.id})</span>
+              ${statusPill}
+            </div>
+            <div class="bar-track">
+              <div class="bar-floor" style="width:${floorPct}%" title="已消耗锁定 ${r.floorLocked}"></div>
+              <div class="bar-alloc ${isFull ? 'full' : ''}" style="width:${remAllocPct}%"></div>
+            </div>
+            <div class="node-meta">
+              <span class="mono">分配 <strong>${r.allocated}</strong>/${r.demand} (库${r.fromStock}+产${r.fromProd})</span>
+              <span class="mono" style="color:var(--sb-floor)">${r.floorLocked > 0 ? '🔒锁' + r.floorLocked : '无锁定'}</span>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `;
+
+    // Formula Bar
+    const partsText = res.rows.map(r => `${r.id}:${r.allocated}`).join(' + ');
+    document.getElementById('conservationFormula').textContent =
+      `产出(${res.clampedOutput}) + 库存(${res.stock}) = ${res.totalSupply}  ≡  [${partsText}] (${res.allocatedSum}) + 可转入库余量(${res.surplus})`;
+
+    const allFloorOk = res.rows.every(r => r.allocated >= r.floorLocked);
+    const invEl = document.getElementById('invariantStatus');
+    invEl.textContent = (res.totalSupply === res.allocatedSum + res.surplus && allFloorOk)
+      ? '✔ 守恒 & 已消耗下限防抢占校验通过'
+      : '✖ 校验异常';
+  }
+
+  function onSliderChange() {
+    state.output = Number(document.getElementById('outputSlider').value);
+    state.stock = Number(document.getElementById('stockSlider').value);
+    renderSandbox();
+  }
+
+  function setStrategy(st) {
+    state.strategy = st;
+    document.querySelectorAll('[data-strategy]').forEach(b => b.classList.toggle('active', b.dataset.strategy === st));
+    renderSandbox();
+  }
+
+  function toggleScenario(key) {
+    if (key === 'so3') {
+      state.includeSo3 = !state.includeSo3;
+      document.getElementById('btnSo3').classList.toggle('toggle-on', state.includeSo3);
+    } else if (key === 'floor') {
+      state.so2Floor = !state.so2Floor;
+      document.getElementById('btnFloor').classList.toggle('toggle-on', state.so2Floor);
+    } else if (key === 'reduce') {
+      state.so1Reduced = !state.so1Reduced;
+      document.getElementById('btnReduce').classList.toggle('toggle-on', state.so1Reduced);
+    }
+    renderSandbox();
+  }
+
+  function resetSandbox() {
+    state.output = 110;
+    state.stock = 20;
+    state.strategy = 'waterfall';
+    state.includeSo3 = false;
+    state.so2Floor = false;
+    state.so1Reduced = false;
+    document.getElementById('outputSlider').value = 110;
+    document.getElementById('stockSlider').value = 20;
+    document.querySelectorAll('[data-strategy]').forEach(b => b.classList.toggle('active', b.dataset.strategy === 'waterfall'));
+    ['btnSo3', 'btnFloor', 'btnReduce'].forEach(id => document.getElementById(id).classList.remove('toggle-on'));
+    renderSandbox();
+  }
+
+  // --- Tab 4 Decisions ---
+  const DECISIONS = [
+    {
+      title: '1. 跨父单供给分配核心算法：严格优先级瀑布 vs 权重比例 vs 最小齐套',
+      rec: '推荐默认：严格优先级瀑布（SalesOrder.priority > 交期 ASC > FIFO，支持人工置顶），并在台账页提供策略预览切换',
+      detail: '在铸造车间，如果加急订单（urgent）和普通备库单按比例均分砂芯，会导致两张单都卡在 60% 无法浇注合箱。严格瀑布确保紧急客户最快拿到完整一套砂芯并解锁合箱；若某些长单仅需先拿首件试模，可通过人工调整“置顶锁量”灵活干预。'
+    },
+    {
+      title: '2. 下达合并工单时，半成品库存冲抵方式：自动预留扣减 vs 人工确认冲抵',
+      rec: '推荐默认：下达预览时自动带出“半成品仓当前可用库存”并默认勾选冲抵，支持计划员按单取消或调整冲抵量',
+      detail: '部分安全库存需保留给售后散件或防报废缓冲，强制自动扣光会导致安全库存击穿；由下达确认窗显式确认冲抵数量并生成库存预留记录（from_stock_amount），账目清晰且与 ERP 仓存一致。'
+    },
+    {
+      title: '3. 合并子工单发生报废时：共用池承担 vs 单独触发子工单补排',
+      rec: '推荐默认：报废消耗共用投入但仅向未达标池补充生产，不扣减下游已消费下限',
+      detail: '如砂芯射芯/烘干损耗 5 件，供给池少产出 5 件会自然延迟顺位最低的备库或低优需求，并在子工单维度触发补做（或直接复用现有 ScheduleMakeup），避免把 5 件损耗拆算到 4 个父订单上引发小数碎尾。'
+    },
+    {
+      title: '4. 已下达但未完工的共享子工单，是否允许后续新订单动态“追加并入”',
+      rec: '推荐默认：V1 仅允许“下发前跨单合并”；V2 支持子工单首道未开报工前追加并入新需求',
+      detail: '若子工单已经在烘房批量生产一半，随意动态改大其计划量会打乱工位派工量与备料计划；限定在首道未报工前允许追加并入，既保留灵活性又守住执行期稳定性。'
+    },
+    {
+      title: '5. 子 BOM 递归嵌套深度上限及修订生效边界',
+      rec: '推荐默认：DFS 严格防环 + 深度上限 5 层；严格遵守快照冻结 + BomPush 显式选择性下推',
+      detail: '复用现有 BomPush / TemplateBomPropagation 治理范式：已开工父工单不自动切换子 BOM 新版本，避免中途换工艺导致质量不可追溯；未开工订单通过显式预览一键刷新版本。'
+    }
+  ];
+
+  function renderDecisions() {
+    const container = document.getElementById('decisionList');
+    container.innerHTML = DECISIONS.map((d, idx) => `
+      <div class="decision-item ${idx === 0 ? 'open' : ''}">
+        <button class="decision-head" onclick="this.parentElement.classList.toggle('open')">
+          <span>${d.title}</span>
+          <span class="pill pill-normal">查看权衡 ▾</span>
+        </button>
+        <div class="decision-body">
+          <div style="margin-bottom:5px;"><span class="pill pill-ok">${d.rec}</span></div>
+          <div class="muted">${d.detail}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  renderSandbox();
+  renderDecisions();
+</script>
+</body>
+</html>

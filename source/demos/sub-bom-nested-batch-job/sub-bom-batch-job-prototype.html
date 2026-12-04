@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BatchJob 合并任务卡、前端优先级预分配与三方案对比 · 交互视觉原型</title>
+<style>
+  :root {
+    --bj-urgent: #dc2626;
+    --bj-urgent-bg: rgba(220, 38, 38, 0.12);
+    --bj-high: #d97706;
+    --bj-high-bg: rgba(217, 119, 6, 0.12);
+    --bj-normal: #2563eb;
+    --bj-normal-bg: rgba(37, 99, 235, 0.12);
+    --bj-low: #64748b;
+    --bj-low-bg: rgba(100, 116, 139, 0.14);
+    --bj-ok: #16a34a;
+    --bj-ok-bg: rgba(22, 163, 74, 0.12);
+    --bj-batch: #7c3aed;
+    --bj-batch-bg: rgba(124, 58, 237, 0.12);
+    --bj-loop: #0d9488;
+    --bj-loop-bg: rgba(13, 148, 136, 0.12);
+    --bj-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 14px;
+    background: var(--background, #f8fafc);
+    color: var(--foreground, #0f172a);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .mono {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shell {
+    max-width: 1220px;
+    margin: 0 auto;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 10px);
+    background: var(--card, #ffffff);
+    box-shadow: var(--bj-shadow);
+    overflow: hidden;
+  }
+
+  /* Topbar */
+  .topbar {
+    background: var(--muted, #f1f5f9);
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    padding: 11px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--bj-batch);
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  /* Nav */
+  .nav-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    background: var(--card, #ffffff);
+  }
+
+  .nav-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground, #64748b);
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-btn:hover {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+  }
+
+  .nav-btn.active {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+
+  .view-body {
+    padding: 14px 16px;
+    background: var(--background, #f8fafc);
+  }
+
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+
+  /* Common UI */
+  .card {
+    background: var(--card, #ffffff);
+    color: var(--card-foreground, #0f172a);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 9px;
+    padding: 12px 14px;
+    box-shadow: var(--bj-shadow);
+  }
+
+  .card-title {
+    margin: 0 0 9px;
+    font-size: 13.5px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .muted { color: var(--muted-foreground, #64748b); }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .pill-urgent { background: var(--bj-urgent-bg); color: var(--bj-urgent); border-color: rgba(220,38,38,0.28); }
+  .pill-high   { background: var(--bj-high-bg);   color: var(--bj-high);   border-color: rgba(217,119,6,0.28); }
+  .pill-normal { background: var(--bj-normal-bg); color: var(--bj-normal); border-color: rgba(37,99,235,0.28); }
+  .pill-low    { background: var(--bj-low-bg);    color: var(--bj-low);    border-color: rgba(100,116,139,0.28); }
+  .pill-ok     { background: var(--bj-ok-bg);     color: var(--bj-ok);     border-color: rgba(22,163,74,0.28); }
+  .pill-batch  { background: var(--bj-batch-bg);  color: var(--bj-batch);  border-color: rgba(124,58,237,0.3); }
+  .pill-loop   { background: var(--bj-loop-bg);   color: var(--bj-loop);   border-color: rgba(13,148,136,0.3); }
+
+  .btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--card, #ffffff);
+    color: var(--foreground, #0f172a);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--accent, #eff6ff);
+    color: var(--accent-foreground, #1d4ed8);
+    border-color: var(--ring, #3b82f6);
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #2563eb);
+  }
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.92;
+    background: var(--primary, #2563eb);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .btn-batch {
+    background: var(--bj-batch);
+    color: #ffffff;
+    border-color: var(--bj-batch);
+  }
+  .btn-batch:hover:not(:disabled) {
+    opacity: 0.92;
+    background: var(--bj-batch);
+    color: #ffffff;
+  }
+  .btn-sm { padding: 4px 8px; font-size: 11px; }
+
+  input[type="number"], input[type="date"], select {
+    background: var(--card, #ffffff);
+    color: var(--foreground, #0f172a);
+    border: 1px solid var(--input, #cbd5e1);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+
+  .banner {
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .banner-info {
+    background: var(--bj-normal-bg);
+    border: 1px solid rgba(37,99,235,0.28);
+    color: var(--foreground, #0f172a);
+  }
+  .banner-warn {
+    background: var(--bj-high-bg);
+    border: 1px solid rgba(217,119,6,0.32);
+    color: var(--bj-high);
+    font-weight: 600;
+  }
+  .banner-err {
+    background: var(--bj-urgent-bg);
+    border: 1px solid rgba(220,38,38,0.35);
+    color: var(--bj-urgent);
+    font-weight: 600;
+  }
+  .banner-ok {
+    background: var(--bj-ok-bg);
+    border: 1px solid rgba(22,163,74,0.3);
+    color: var(--bj-ok);
+    font-weight: 600;
+  }
+
+  /* View 1 */
+  .v1-grid {
+    display: grid;
+    grid-template-columns: minmax(340px, 1.45fr) minmax(280px, 1fr);
+    gap: 12px;
+  }
+  @media (max-width: 880px) { .v1-grid { grid-template-columns: 1fr; } }
+
+  .bom-compare-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .bom-tag-box {
+    border: 1px solid var(--border, #e2e8f0);
+    background: var(--card, #ffffff);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .bom-tag-box.sub {
+    border-color: rgba(124,58,237,0.45);
+    background: rgba(124,58,237,0.04);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    padding: 8px 9px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    text-align: left;
+    vertical-align: middle;
+  }
+  th {
+    background: var(--muted, #f1f5f9);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .prop-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--border, #e2e8f0);
+  }
+  .prop-row:last-child { border-bottom: none; }
+
+  /* View 2: Station Cards */
+  .station-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: minmax(360px, 1.45fr) minmax(270px, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 920px) { .cards-grid { grid-template-columns: 1fr; } }
+
+  /* Distinct BATCH_JOB Card Style */
+  .batch-card {
+    background: var(--card, #ffffff);
+    border: 1.5px solid var(--bj-batch);
+    border-top: 5px solid var(--bj-batch);
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow:
+      0 5px 0 -2px var(--muted, #f1f5f9),
+      0 5px 0 -1px rgba(124, 58, 237, 0.35),
+      0 10px 20px rgba(124, 58, 237, 0.08);
+  }
+
+  .loop-card {
+    background: var(--card, #ffffff);
+    border: 1px solid rgba(13, 148, 136, 0.45);
+    border-top: 4px solid var(--bj-loop);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+    box-shadow: var(--bj-shadow);
+  }
+
+  .plain-card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-top: 3px solid var(--bj-low);
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: var(--bj-shadow);
+  }
+
+  .prog-track {
+    height: 9px;
+    width: 100%;
+    background: var(--muted, #e2e8f0);
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 6px 0;
+  }
+  .prog-fill {
+    height: 100%;
+    background: var(--bj-batch);
+    transition: width 0.2s ease;
+  }
+  .prog-fill.ok { background: var(--bj-ok); }
+  .prog-fill.loop { background: var(--bj-loop); }
+
+  .detail-job-list {
+    margin-top: 10px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    background: var(--background, #f8fafc);
+    overflow: hidden;
+  }
+  .detail-job-item {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .detail-job-item:last-child { border-bottom: none; }
+
+  .dot-matrix {
+    display: grid;
+    grid-template-columns: repeat(4, 14px);
+    gap: 4px;
+    margin: 8px 0;
+  }
+  .dot-cell {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--muted, #e2e8f0);
+  }
+  .dot-cell.done { background: var(--bj-loop); }
+  .dot-cell.active { background: rgba(13, 148, 136, 0.35); border: 1px solid var(--bj-loop); }
+
+  /* View 3: Pre-allocation Workbench */
+  .top-input-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .input-box {
+    background: var(--background, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    padding: 9px 11px;
+  }
+
+  .num-inp {
+    width: 82px;
+    text-align: right;
+    font-weight: 700;
+  }
+  .num-inp.manual {
+    border-color: var(--bj-high);
+    background: var(--bj-high-bg);
+  }
+  .num-inp.invalid {
+    border-color: var(--bj-urgent);
+    background: var(--bj-urgent-bg);
+  }
+
+  .payload-pre {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--muted, #f1f5f9);
+    border: 1px solid var(--border, #e2e8f0);
+    font-size: 11.5px;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  /* View 4: 3 Schemes */
+  .schemes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .scheme-card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 9px;
+    padding: 12px 14px;
+    box-shadow: var(--bj-shadow);
+  }
+  .scheme-card.rec {
+    border: 1.5px solid var(--bj-batch);
+    background: rgba(124, 58, 237, 0.03);
+  }
+
+  .pitfall-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 10px;
+  }
+  .pitfall-item {
+    border: 1px solid rgba(217,119,6,0.3);
+    background: var(--bj-high-bg);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 99;
+    background: var(--popover, #0f172a);
+    color: var(--popover-foreground, #f8fafc);
+    border: 1px solid var(--border, #334155);
+    border-radius: 9px;
+    padding: 10px 14px;
+    box-shadow: 0 12px 28px rgba(15,23,42,0.25);
+    display: none;
+    align-items: center;
+    gap: 10px;
+    max-width: 460px;
+    font-size: 12.5px;
+  }
+  .toast.show { display: flex; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Top Header -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-badge">BATCH</span>
+      <div>
+        <div style="font-weight:700;font-size:14px;">制造执行系统 · 子 BOM BatchJob 合并派工 &amp; 前端预分配原型</div>
+        <div class="muted" style="font-size:11px;">成品+通用半成品双标签 · 无 MRP 合计下发 · 独立 BatchJob 大卡 · 前端优先级预分配+手调 · 原子多明细提交</div>
+      </div>
+    </div>
+    <div class="status-pills" id="headerPills"></div>
+  </div>
+
+  <!-- Navigation -->
+  <div class="nav-tabs" role="tablist">
+    <button class="nav-btn active" data-view="v1" onclick="switchView('v1')">1. 子BOM双标签 &amp; 合计合并下发</button>
+    <button class="nav-btn" data-view="v2" onclick="switchView('v2')">2. 工位看板 · BatchJob 独立样式大卡</button>
+    <button class="nav-btn" data-view="v3" onclick="switchView('v3')">3. BatchJob 报工 &amp; 前端优先级预分配</button>
+    <button class="nav-btn" data-view="v4" onclick="switchView('v4')">4. 三方案对比 &amp; 落地避坑指南</button>
+  </div>
+
+  <div class="view-body">
+
+    <!-- VIEW 1: BOM Tags & Consolidated BatchJob Dispatch -->
+    <div id="view-v1" class="view-panel active">
+      <div class="bom-compare-row">
+        <div class="bom-tag-box sub">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>SC-01 通用砂芯 BOM v1</strong>
+            <div style="display:flex;gap:4px;">
+              <span class="pill pill-normal">成品</span>
+              <span class="pill pill-batch">通用半成品</span>
+            </div>
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:5px;">
+            保留「成品」身份（可单独下达生产单、转成品入库），额外标记「通用半成品」标签供父 BOM 嵌套引用并触发合并。工序：<code>混砂 → 射芯 → 涂敷烘干</code>
+          </div>
+        </div>
+        <div class="bom-tag-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>A-泵体铸件 / B-阀体铸件 / C-叶轮铸件</strong>
+            <span class="pill pill-normal">成品</span>
+          </div>
+          <div class="muted" style="font-size:11.5px;margin-top:5px;">
+            三个不同成品的 BOM 均以半成品/原材料形态引用了 <code>SC-01</code> 子 BOM（配比 1:1）。下达各父工单时，其中相同的 <code>SC-01</code> 工序可合并为一个 BatchJob。
+          </div>
+        </div>
+      </div>
+
+      <div class="banner banner-info">
+        <span>
+          <strong>📌 本期范围边界：</strong>暂不做 ATP/MRP 半成品仓库存预分配（未来可在此处接入可用库存冲抵），本次合并下发直接按勾选需求的<strong>合计数量</strong>生成 <code>BatchJob</code>。
+        </span>
+        <span class="pill pill-normal">直通合计合并</span>
+      </div>
+
+      <div class="v1-grid">
+        <div class="card">
+          <div class="card-title">
+            <span>待合并下发需求（不同工单的同子 BOM · 同工序：<code>射芯成型</code>）</span>
+            <button class="btn btn-sm" onclick="resetDemo()">重置初始数据</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:32px;">选</th>
+                  <th>工单 / 来源订单</th>
+                  <th>所属成品</th>
+                  <th>优先级</th>
+                  <th>交期</th>
+                  <th>SC-01 需求量</th>
+                </tr>
+              </thead>
+              <tbody id="v1DemandTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>BatchJob 合并预览</span>
+            <span class="pill pill-batch">1 个 BatchJob → N 条明细 Job</span>
+          </div>
+          <div id="v1SummaryBox"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: Worker Station Board (BATCH_JOB vs LOOP_GROUP vs JOB) -->
+    <div id="view-v2" class="view-panel">
+      <div class="station-toolbar">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>射芯成型工位 (M-CORE-01) · 今日执行队列</strong>
+          <span class="pill pill-batch">对标循环工艺独立大卡</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btnToggleUpstreamCap" onclick="toggleUpstreamCap()">
+            🧪 模拟 WO-A 前道受限 (上限卡在 30 件)
+          </button>
+          <button class="btn btn-sm" onclick="toggleDetailExpand()">
+            <span id="expandText">折叠明细列表 ▴</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="cards-grid">
+        <!-- Main Distinct BATCH_JOB Card -->
+        <div id="batchJobCardContainer"></div>
+
+        <!-- Reference Cards: LOOP_GROUP and JOB -->
+        <div>
+          <div class="muted" style="font-size:11.5px;font-weight:700;margin-bottom:6px;">同工位现有卡片样式参照（结构平行）：</div>
+
+          <div class="loop-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div>
+                <span class="pill pill-loop">循环工艺 · LOOP_GROUP</span>
+                <strong class="mono" style="margin-left:4px;">WO-20261201-08</strong>
+              </div>
+              <span class="pill pill-ok">进行中</span>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:4px;">高频淬火热处理组 · 4 轮 × 3 道工序</div>
+            <div class="dot-matrix">
+              <span class="dot-cell done"></span><span class="dot-cell done"></span><span class="dot-cell done"></span><span class="dot-cell active"></span>
+              <span class="dot-cell done"></span><span class="dot-cell done"></span><span class="dot-cell active"></span><span class="dot-cell"></span>
+            </div>
+            <div class="muted mono" style="font-size:11px;">WorkerViews.JobCard.type = "LOOP_GROUP" + loop</div>
+          </div>
+
+          <div class="plain-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div>
+                <span class="pill pill-low">普通单卡 · JOB</span>
+                <strong class="mono" style="margin-left:4px;">JOB-8821 · WO-D</strong>
+              </div>
+              <span class="pill pill-normal">待报工</span>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:4px;">法兰盘端盖 · 造型工序 · 计划 80 件</div>
+            <div class="prog-track"><div class="prog-fill ok" style="width:25%"></div></div>
+            <div class="muted mono" style="font-size:11px;">WorkerViews.JobCard.type = "JOB" + entry</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 3: BatchJob Reporting + Frontend Priority Pre-Allocation -->
+    <div id="view-v3" class="view-panel">
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-title">
+          <span>BatchJob 报工录入 &amp; 前端优先级预分配台</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span id="allocModeBadge" class="pill pill-batch">🤖 前端自动预分配</span>
+            <button class="btn btn-sm" onclick="resetToAutoPreAlloc()">重置为优先级自动预分配</button>
+          </div>
+        </div>
+
+        <div class="top-input-grid">
+          <div class="input-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <label style="font-size:12px;font-weight:700;">本次 BatchJob 合格总数</label>
+              <span class="mono muted" id="maxReportableHint" style="font-size:11px;">可报合计 200</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input type="number" id="batchGoodInput" min="0" max="999" value="100" style="width:96px;font-weight:800;font-size:14px;" oninput="onBatchTotalInput()" />
+              <button class="btn btn-sm" onclick="setBatchGoodPreset(50)">50</button>
+              <button class="btn btn-sm" onclick="setBatchGoodPreset(100)">100</button>
+              <button class="btn btn-sm" onclick="setBatchGoodPreset(140)">140</button>
+              <button class="btn btn-sm" onclick="setBatchGoodPreset('ALL')">全报</button>
+            </div>
+          </div>
+
+          <div class="input-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <label style="font-size:12px;font-weight:700;">本次 BatchJob 报废总数</label>
+              <span class="muted" style="font-size:11px;">独立分摊规则</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <input type="number" id="batchScrapInput" min="0" max="999" value="4" style="width:76px;font-weight:700;" oninput="onBatchTotalInput()" />
+              <select id="scrapRuleSelect" onchange="onBatchTotalInput()" style="flex:1;min-width:140px;">
+                <option value="proportional">按剩余计划比例分摊 (推荐)</option>
+                <option value="low_first">低优顺位优先承担</option>
+                <option value="zero">暂不自动分摊 (全填0)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="input-box">
+            <div style="font-size:12px;font-weight:700;margin-bottom:4px;">报工日期与班次</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="date" value="2026-12-03" style="flex:1;" />
+              <span class="pill pill-normal">M-CORE-01</span>
+            </div>
+            <div class="muted" style="font-size:11px;margin-top:4px;">一般无需改动下方明细；支持手动覆盖任意行</div>
+          </div>
+        </div>
+
+        <div id="upstreamNoticeBanner" class="banner banner-warn" style="display:none;"></div>
+
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>明细 Job / 所属工单</th>
+                <th>优先级 &amp; 交期</th>
+                <th>计划 / 已报</th>
+                <th>可报上限 <span class="mono">(reportableGood)</span></th>
+                <th>预分配占比</th>
+                <th>本次合格分配 (可手调)</th>
+                <th>本次报废分配 (可手调)</th>
+                <th>分配状态</th>
+              </tr>
+            </thead>
+            <tbody id="allocTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="validationBar" class="banner banner-ok" style="margin-top:10px;margin-bottom:0;"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px;">
+          <button class="btn btn-sm" onclick="togglePayloadPreview()">
+            <span id="payloadToggleLabel">展开前后端提交 JSON 报文契约 ▾</span>
+          </button>
+          <button class="btn btn-batch" id="btnSubmitBatchReport" style="padding:8px 18px;font-size:13px;" onclick="submitBatchReport()">
+            确认提交 BatchJob 报工（同步提交明细分配）
+          </button>
+        </div>
+
+        <pre id="payloadPreview" class="payload-pre mono" style="display:none;"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>已提交批次报工回执（每次提交 1 个 BatchReport → 落地 N 条 <code>mfg_reports</code>）</span>
+          <span class="muted" style="font-size:11.5px;">支持管理端整批审核或单行更正</span>
+        </div>
+        <div id="receiptListArea"></div>
+      </div>
+    </div>
+
+    <!-- VIEW 4: 3 Schemes Comparison & Pitfalls -->
+    <div id="view-v4" class="view-panel">
+      <div class="schemes-grid">
+        <div class="scheme-card rec">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong style="color:var(--bj-batch);">方案一：BatchJob 合并壳 + 前端预分配</strong>
+            <span class="pill pill-batch">本期最稳最快落地</span>
+          </div>
+          <p class="muted" style="font-size:12px;margin:6px 0;">
+            下发时按子 BOM 相同工序建 1 个 <code>BatchJob</code> 壳关联多工单 <code>Job</code>；工位只见 1 张大卡，填总数量后由前端按优先级预分配（可手调），提交后原子走现有 <code>JointReports</code> 内核逐条落账。
+          </p>
+          <div style="font-size:11.5px;">
+            <span class="pill pill-ok">✔ 对现有 ExecutionProgress/MaterialLedger 零破坏</span>
+          </div>
+        </div>
+
+        <div class="scheme-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong>方案二：物理共享子工单供给池</strong>
+            <span class="pill pill-normal">终态 MRP 原生</span>
+          </div>
+          <p class="muted" style="font-size:12px;margin:6px 0;">
+            后台只建 1 份物理 <code>ProductPart + Job</code>（任务数从 N×M 压至 M），报工产出进入共享供给池，由后端供给台账按优先级与已消耗下限 <code>consumed_floor</code> 动态分配给各父单。
+          </p>
+          <div style="font-size:11.5px;">
+            <span class="pill pill-high">⚠ 需改造跨工单前道约束与耗用台账</span>
+          </div>
+        </div>
+
+        <div class="scheme-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong>方案三：过程物理合并 + 末道前端预分配</strong>
+            <span class="pill pill-loop">多工序子BOM折中推荐</span>
+          </div>
+          <p class="muted" style="font-size:12px;margin:6px 0;">
+            若子 BOM 有多道工序（混砂→射芯→烘干），前中间工序只建 1 条物理任务不拆单（彻底避免前道互卡），仅在<strong>末道产出工序</strong>报工时采用方案一的前端预分配面板分摊给各父单。
+          </p>
+          <div style="font-size:11.5px;">
+            <span class="pill pill-ok">✔ 兼顾中间工序零拆分 + 末道灵活分摊</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-title"><span>三种方案核心维度对比</span></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>对比维度</th>
+                <th>方案一：BatchJob 合并壳 + 前端预分配</th>
+                <th>方案二：物理共享子工单供给池</th>
+                <th>方案三：过程物理合并 + 末道前端预分配</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>工位报工体验</strong></td>
+                <td>1 张 BatchJob 大卡 + 预分配可微调</td>
+                <td>1 张共享卡，后台自动挂账</td>
+                <td>前道 1 张普通卡，末道 1 张 BatchJob 大卡</td>
+              </tr>
+              <tr>
+                <td><strong>后台任务数压缩</strong></td>
+                <td>前端/UI 合并为 1 组；后台明细 Job 仍为 N×M</td>
+                <td>彻底压缩为 1 套（N×M → M）</td>
+                <td>前道压缩为 1 条，末道按需挂账</td>
+              </tr>
+              <tr>
+                <td><strong>前道约束兼容性</strong></td>
+                <td>需前端读 <code>reportableGood</code> 顺延避让</td>
+                <td>需重写跨工单 <code>predecessorInputs</code></td>
+                <td>中间工序天然单链，无跨单互卡</td>
+              </tr>
+              <tr>
+                <td><strong>未来接入 ATP/MRP</strong></td>
+                <td>在合并下发前先扣库存再建明细 Job 即可</td>
+                <td>最自然（库存与自产同入供给池）</td>
+                <td>末道预分配面板增加"库存来源行"即可</td>
+              </tr>
+              <tr>
+                <td><strong>研发周期与风险</strong></td>
+                <td><span class="pill pill-ok">2~3 周 · 风险极低</span></td>
+                <td>5~7 周 · 需深改执行与领料内核</td>
+                <td>3~4 周 · 中低风险</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>若本期选用「方案一」，必须提前兜住的 4 个工程细节</span></div>
+        <div class="pitfall-grid">
+          <div class="pitfall-item">
+            <strong>1. 前道约束互卡（务必读 <code>reportableGood</code>）</strong>
+            <div style="margin-top:4px;">多工序子 BOM 中，若前道分给 WO-A=100、WO-B=0，后道若强行手调分给 WO-B=30 会触发 <code>ExecutionProgress</code> 前道不足拦截。因此前端预分配必须以单行 <code>reportableGood</code> 为上限自动顺延。</div>
+          </div>
+          <div class="pitfall-item">
+            <strong>2. 报废不能和合格一起走瀑布</strong>
+            <div style="margin-top:4px;">合格品按高优优先最合理，但若把整批报废全算给紧急订单，会导致高优订单白白占满计划额度。建议报废默认按剩余计划比例分摊，并保留手动调整。</div>
+          </div>
+          <div class="pitfall-item">
+            <strong>3. 后端不锁死算法，但必须守住 3 条底线</strong>
+            <div style="margin-top:4px;">后端接收前端传来的明细列表后，必须强校验：① <code>∑明细 == 批次总量</code>；② 每行 ≤ 可报余量；③ 按序锁定全部 <code>jobId</code> 后复用 <code>JointReports</code> 原子落账。</div>
+          </div>
+          <div class="pitfall-item">
+            <strong>4. 管理端审核要按批次折叠</strong>
+            <div style="margin-top:4px;">报 1 次 <code>BatchJob</code> 会生成 N 条 <code>mfg_reports</code>。建议参考 <code>CycleReportBatch</code> 生成共享 <code>batchReportCode</code>，支持审核页一键整批通过，同时允许单条撤回更正。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toastBox">
+  <span id="toastText"></span>
+  <button class="btn btn-sm btn-primary" id="toastBtn" style="display:none;"></button>
+</div>
+
+<script>
+  const PRIO = {
+    urgent: { label: '紧急', rank: 1, cls: 'urgent' },
+    high:   { label: '高优', rank: 2, cls: 'high' },
+    normal: { label: '普通', rank: 3, cls: 'normal' },
+    low:    { label: '备库', rank: 4, cls: 'low' }
+  };
+
+  let app = {};
+
+  function initState() {
+    app = {
+      activeView: 'v1',
+      upstreamCapWoA: false,
+      detailExpanded: true,
+      payloadVisible: false,
+      demands: [
+        { id: 'D-A', jobId: 'JOB-A01', jobCode: 'JOB-20261203-001', workCode: 'WO-A', salesCode: 'SO-01', product: '泵体铸件 A', priority: 'urgent', due: '12-05', plan: 100, selected: true, seq: 1 },
+        { id: 'D-C', jobId: 'JOB-C01', jobCode: 'JOB-20261203-002', workCode: 'WO-C', salesCode: 'SO-03', product: '叶轮铸件 C', priority: 'high',   due: '12-06', plan: 40,  selected: true, seq: 2 },
+        { id: 'D-B', jobId: 'JOB-B01', jobCode: 'JOB-20261203-003', workCode: 'WO-B', salesCode: 'SO-02', product: '阀体铸件 B', priority: 'normal', due: '12-08', plan: 60,  selected: true, seq: 3 },
+        { id: 'D-M', jobId: 'JOB-M01', jobCode: 'JOB-20261203-004', workCode: 'WO-MTS', salesCode: '备库成品单', product: 'SC-01 通用砂芯 (独立成品)', priority: 'low', due: '12-12', plan: 50, selected: false, seq: 4 }
+      ],
+      batchJob: null,
+      reportGoodTotal: 100,
+      reportScrapTotal: 4,
+      scrapRule: 'proportional',
+      allocMode: 'AUTO',
+      rowInputs: {},
+      receipts: []
+    };
+    buildBatchFromSelected(false);
+  }
+
+  function buildBatchFromSelected(resetInputs = true) {
+    const chosen = app.demands.filter(d => d.selected).sort((a, b) => {
+      const r = PRIO[a.priority].rank - PRIO[b.priority].rank;
+      if (r !== 0) return r;
+      if (a.due !== b.due) return a.due.localeCompare(b.due);
+      return a.seq - b.seq;
+    });
+    app.batchJob = {
+      id: 'BJ-9001',
+      code: 'BATCH-20261203-01',
+      bomCode: 'BOM-CORE-SC01',
+      bomName: 'SC-01 通用砂芯',
+      bomTags: ['成品', '通用半成品'],
+      operationName: '射芯成型',
+      machineCode: 'M-CORE-01',
+      jobs: chosen.map(d => ({
+        jobId: d.jobId,
+        jobCode: d.jobCode,
+        workCode: d.workCode,
+        salesCode: d.salesCode,
+        product: d.product,
+        priority: d.priority,
+        due: d.due,
+        seq: d.seq,
+        plan: d.plan,
+        produced: 0,
+        scrapped: 0
+      }))
+    };
+    if (resetInputs) {
+      const totalPlan = app.batchJob.jobs.reduce((s, j) => s + j.plan, 0);
+      app.reportGoodTotal = Math.min(100, totalPlan);
+      app.reportScrapTotal = totalPlan > 0 ? Math.min(4, totalPlan) : 0;
+      app.allocMode = 'AUTO';
+      app.receipts = [];
+    }
+    syncAutoPreAllocation();
+  }
+
+  function getReportableGood(job) {
+    const rem = Math.max(0, job.plan - job.produced);
+    if (app.upstreamCapWoA && job.workCode === 'WO-A') {
+      return Math.min(rem, Math.max(0, 30 - job.produced));
+    }
+    return rem;
+  }
+
+  function computeAutoAlloc(jobs, totalGood, totalScrap, scrapRule) {
+    const sorted = [...jobs].sort((a, b) => {
+      const r = PRIO[a.priority].rank - PRIO[b.priority].rank;
+      if (r !== 0) return r;
+      if (a.due !== b.due) return a.due.localeCompare(b.due);
+      return a.seq - b.seq;
+    });
+
+    const goodMap = {};
+    let remGood = Math.max(0, totalGood);
+    for (const j of sorted) {
+      const cap = getReportableGood(j);
+      const give = Math.min(remGood, cap);
+      goodMap[j.jobId] = give;
+      remGood -= give;
+    }
+
+    const scrapMap = {};
+    jobs.forEach(j => { scrapMap[j.jobId] = 0; });
+    if (totalScrap > 0 && jobs.length > 0 && scrapRule !== 'zero') {
+      if (scrapRule === 'low_first') {
+        let remS = totalScrap;
+        const rev = [...sorted].reverse();
+        for (let i = 0; i < rev.length; i++) {
+          const j = rev[i];
+          const room = Math.max(0, (j.plan - j.produced) - goodMap[j.jobId]);
+          const give = (i === rev.length - 1) ? remS : Math.min(remS, room > 0 ? room : j.plan);
+          scrapMap[j.jobId] = give;
+          remS -= give;
+        }
+      } else {
+        // Hamilton proportional by remaining plan (fallback to plan)
+        const weights = jobs.map(j => {
+          const w = Math.max(0, j.plan - j.produced);
+          return w > 0 ? w : j.plan;
+        });
+        const sumW = weights.reduce((s, w) => s + w, 0) || jobs.length;
+        let used = 0;
+        const remainders = jobs.map((j, idx) => {
+          const exact = (totalScrap * (weights[idx] || 1)) / sumW;
+          const base = Math.floor(exact);
+          scrapMap[j.jobId] = base;
+          used += base;
+          return { jobId: j.jobId, rem: exact - base, rank: PRIO[j.priority].rank };
+        });
+        let left = totalScrap - used;
+        remainders.sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : b.rank - a.rank));
+        for (let i = 0; i < remainders.length && left > 0; i++) {
+          scrapMap[remainders[i].jobId] += 1;
+          left -= 1;
+        }
+      }
+    }
+
+    return { goodMap, scrapMap, unallocatedGood: remGood };
+  }
+
+  function syncAutoPreAllocation() {
+    if (!app.batchJob) return;
+    const { goodMap, scrapMap } = computeAutoAlloc(
+      app.batchJob.jobs, app.reportGoodTotal, app.reportScrapTotal, app.scrapRule
+    );
+    app.rowInputs = {};
+    app.batchJob.jobs.forEach(j => {
+      app.rowInputs[j.jobId] = {
+        good: goodMap[j.jobId] || 0,
+        scrap: scrapMap[j.jobId] || 0,
+        manual: false
+      };
+    });
+    app.allocMode = 'AUTO';
+  }
+
+  // --- Navigation & Toast ---
+  function switchView(v) {
+    app.activeView = v;
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'view-' + v));
+    renderAll();
+  }
+
+  let toastTimer = null;
+  function showToast(msg, btnText, btnFn) {
+    const box = document.getElementById('toastBox');
+    document.getElementById('toastText').textContent = msg;
+    const btn = document.getElementById('toastBtn');
+    if (btnText && btnFn) {
+      btn.style.display = 'inline-flex';
+      btn.textContent = btnText;
+      btn.onclick = () => { box.classList.remove('show'); btnFn(); };
+    } else {
+      btn.style.display = 'none';
+    }
+    box.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => box.classList.remove('show'), 4500);
+  }
+
+  // --- Render Header ---
+  function renderHeader() {
+    const bj = app.batchJob;
+    const planSum = bj.jobs.reduce((s, j) => s + j.plan, 0);
+    const prodSum = bj.jobs.reduce((s, j) => s + j.produced, 0);
+    document.getElementById('headerPills').innerHTML = `
+      <span class="pill pill-batch mono">${bj.code} (${bj.jobs.length} 个工单合并)</span>
+      <span class="pill pill-normal">成品</span>
+      <span class="pill pill-batch">通用半成品</span>
+      <span class="pill pill-ok mono">已报 ${prodSum} / 合计 ${planSum} 件</span>
+    `;
+  }
+
+  // --- View 1 ---
+  function renderView1() {
+    document.getElementById('v1DemandTable').innerHTML = app.demands.map(d => {
+      const p = PRIO[d.priority];
+      return `
+        <tr>
+          <td><input type="checkbox" ${d.selected ? 'checked' : ''} onchange="toggleDemandSelect('${d.id}')" /></td>
+          <td><strong class="mono">${d.workCode}</strong><div class="muted mono" style="font-size:11px;">${d.salesCode} · ${d.jobCode}</div></td>
+          <td><strong>${d.product}</strong></td>
+          <td><span class="pill pill-${p.cls}">${p.label}</span></td>
+          <td class="mono">${d.due}</td>
+          <td class="mono"><strong>${d.plan} 件</strong></td>
+        </tr>
+      `;
+    }).join('');
+
+    const chosen = app.demands.filter(d => d.selected).sort((a, b) => PRIO[a.priority].rank - PRIO[b.priority].rank || a.due.localeCompare(b.due));
+    const totalQty = chosen.reduce((s, d) => s + d.plan, 0);
+
+    document.getElementById('v1SummaryBox').innerHTML = `
+      <div class="prop-row"><span class="muted">合并子 BOM</span><span><strong>SC-01 通用砂芯</strong> <span class="pill pill-normal">成品</span> <span class="pill pill-batch">通用半成品</span></span></div>
+      <div class="prop-row"><span class="muted">合并同工序</span><strong class="mono">射芯成型 (M-CORE-01)</strong></div>
+      <div class="prop-row"><span class="muted">半成品仓 MRP 冲抵</span><span class="pill pill-low">本期不做 · 直接合计</span></div>
+      <div class="prop-row"><span class="muted">关联工单数</span><strong class="mono">${chosen.length} 条明细 Job</strong></div>
+      <div class="prop-row" style="font-size:13.5px;">
+        <strong>BatchJob 合计下发数量</strong>
+        <strong class="mono" style="color:var(--bj-batch);font-size:16px;">${totalQty} 件</strong>
+      </div>
+      <div style="margin:8px 0;font-size:11.5px;" class="muted">
+        明细优先级排序：${chosen.map(c => `<span class="mono">${c.workCode}(${PRIO[c.priority].label})</span>`).join(' → ') || '未勾选'}
+      </div>
+      <button class="btn btn-batch" style="width:100%;justify-content:center;padding:8px;margin-top:4px;" ${chosen.length === 0 ? 'disabled' : ''} onclick="dispatchBatchJob()">
+        合并下发为 BatchJob (${totalQty} 件)
+      </button>
+    `;
+  }
+
+  function toggleDemandSelect(id) {
+    const d = app.demands.find(x => x.id === id);
+    if (d) d.selected = !d.selected;
+    renderView1();
+  }
+
+  function dispatchBatchJob() {
+    buildBatchFromSelected(true);
+    renderAll();
+    showToast(`已下发合并批次 ${app.batchJob.code}（共 ${app.batchJob.jobs.length} 条明细 Job）`, '查看工位大卡 →', () => switchView('v2'));
+  }
+
+  // --- View 2: Station Board ---
+  function toggleUpstreamCap() {
+    app.upstreamCapWoA = !app.upstreamCapWoA;
+    if (app.allocMode === 'AUTO') syncAutoPreAllocation();
+    renderAll();
+    showToast(app.upstreamCapWoA
+      ? '已模拟 WO-A 前道受限：JOB-A01 当前可报上限降为 30 件，其余额度将自动顺延'
+      : '已解除 WO-A 前道受限，恢复全额可报上限');
+  }
+
+  function toggleDetailExpand() {
+    app.detailExpanded = !app.detailExpanded;
+    renderView2();
+  }
+
+  function renderView2() {
+    const btnCap = document.getElementById('btnToggleUpstreamCap');
+    btnCap.className = 'btn btn-sm ' + (app.upstreamCapWoA ? 'btn-primary' : '');
+    btnCap.textContent = app.upstreamCapWoA ? '✔ WO-A 前道受限中 (上限30) · 点击解除' : '🧪 模拟 WO-A 前道受限 (上限卡在 30 件)';
+    document.getElementById('expandText').textContent = app.detailExpanded ? '折叠明细列表 ▴' : '展开明细列表 ▾';
+
+    const bj = app.batchJob;
+    const totalPlan = bj.jobs.reduce((s, j) => s + j.plan, 0);
+    const totalProd = bj.jobs.reduce((s, j) => s + j.produced, 0);
+    const totalScrap = bj.jobs.reduce((s, j) => s + j.scrapped, 0);
+    const totalReportable = bj.jobs.reduce((s, j) => s + getReportableGood(j), 0);
+    const pct = totalPlan > 0 ? Math.min(100, Math.round((totalProd / totalPlan) * 100)) : 0;
+
+    document.getElementById('batchJobCardContainer').innerHTML = `
+      <div class="batch-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:4px;">
+              <span class="pill pill-batch">合并批次 · BATCH_JOB</span>
+              <span class="pill pill-normal">成品</span>
+              <span class="pill pill-batch">通用半成品</span>
+            </div>
+            <div style="font-size:15px;font-weight:800;">
+              <span class="mono">${bj.code}</span> · ${bj.bomName} · ${bj.operationName}
+            </div>
+          </div>
+          <button class="btn btn-batch" onclick="switchView('v3')">合并报工（预分配）→</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px;">
+          <div style="background:var(--background,#f8fafc);padding:6px 8px;border-radius:7px;border:1px solid var(--border,#e2e8f0);">
+            <div class="muted" style="font-size:10.5px;">合计计划</div>
+            <div class="mono" style="font-weight:700;font-size:14px;">${totalPlan} 件</div>
+          </div>
+          <div style="background:var(--background,#f8fafc);padding:6px 8px;border-radius:7px;border:1px solid var(--border,#e2e8f0);">
+            <div class="muted" style="font-size:10.5px;">已审合格</div>
+            <div class="mono" style="font-weight:700;font-size:14px;color:var(--bj-ok)">${totalProd} 件 (${pct}%)</div>
+          </div>
+          <div style="background:var(--background,#f8fafc);padding:6px 8px;border-radius:7px;border:1px solid var(--border,#e2e8f0);">
+            <div class="muted" style="font-size:10.5px;">当前可报上限</div>
+            <div class="mono" style="font-weight:700;font-size:14px;color:var(--bj-batch)">${totalReportable} 件</div>
+          </div>
+          <div style="background:var(--background,#f8fafc);padding:6px 8px;border-radius:7px;border:1px solid var(--border,#e2e8f0);">
+            <div class="muted" style="font-size:10.5px;">累计报废</div>
+            <div class="mono" style="font-weight:700;font-size:14px;color:var(--bj-urgent)">${totalScrap} 件</div>
+          </div>
+        </div>
+
+        <div class="prog-track" style="margin-top:8px;"><div class="prog-fill ${pct>=100?'ok':''}" style="width:${pct}%"></div></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:11.5px;">
+          <strong>包含 ${bj.jobs.length} 道来自不同工单的同工序明细 (<code>batch.items[]</code>)：</strong>
+          <span class="mono muted">JobCard.type = "BATCH_JOB"</span>
+        </div>
+
+        ${app.detailExpanded ? `
+          <div class="detail-job-list">
+            ${bj.jobs.map(j => {
+              const p = PRIO[j.priority];
+              const rep = getReportableGood(j);
+              const jPct = j.plan > 0 ? Math.min(100, Math.round((j.produced / j.plan) * 100)) : 0;
+              const capped = app.upstreamCapWoA && j.workCode === 'WO-A' && rep < (j.plan - j.produced);
+              return `
+                <div class="detail-job-item">
+                  <div>
+                    <div>
+                      <span class="pill pill-${p.cls}">${p.label}</span>
+                      <strong class="mono" style="margin-left:4px;">${j.jobCode}</strong>
+                      <span class="muted">· ${j.workCode} (${j.product})</span>
+                    </div>
+                    <div class="muted mono" style="font-size:11px;margin-top:2px;">
+                      交期 ${j.due} · 计划 ${j.plan} · 已报 ${j.produced} · 可报上限 <strong>${rep}</strong>
+                      ${capped ? '<span class="pill pill-high" style="margin-left:4px;">⚠ 前道仅完工30件</span>' : ''}
+                    </div>
+                  </div>
+                  <div style="min-width:90px;text-align:right;">
+                    <span class="mono" style="font-size:11.5px;font-weight:700;">${jPct}%</span>
+                    <div class="prog-track" style="width:90px;height:6px;margin:2px 0 0;"><div class="prog-fill ok" style="width:${jPct}%"></div></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  // --- View 3: Reporting & Pre-Allocation ---
+  function onBatchTotalInput() {
+    app.reportGoodTotal = Math.max(0, Number(document.getElementById('batchGoodInput').value) || 0);
+    app.reportScrapTotal = Math.max(0, Number(document.getElementById('batchScrapInput').value) || 0);
+    app.scrapRule = document.getElementById('scrapRuleSelect').value;
+    syncAutoPreAllocation();
+    renderView3();
+  }
+
+  function setBatchGoodPreset(val) {
+    const totalRep = app.batchJob.jobs.reduce((s, j) => s + getReportableGood(j), 0);
+    app.reportGoodTotal = val === 'ALL' ? totalRep : Math.max(0, Number(val));
+    document.getElementById('batchGoodInput').value = app.reportGoodTotal;
+    syncAutoPreAllocation();
+    renderView3();
+  }
+
+  function resetToAutoPreAlloc() {
+    syncAutoPreAllocation();
+    renderView3();
+    showToast('已按当前优先级与可报上限重新自动预分配');
+  }
+
+  function onRowInputChange(jobId, field, rawVal) {
+    const v = Math.max(0, Number(rawVal) || 0);
+    if (!app.rowInputs[jobId]) app.rowInputs[jobId] = { good: 0, scrap: 0, manual: true };
+    app.rowInputs[jobId][field] = v;
+    app.rowInputs[jobId].manual = true;
+    app.allocMode = 'MANUAL';
+    renderView3();
+  }
+
+  function syncTotalsFromRows() {
+    let sg = 0, ss = 0;
+    app.batchJob.jobs.forEach(j => {
+      const r = app.rowInputs[j.jobId] || { good: 0, scrap: 0 };
+      sg += r.good;
+      ss += r.scrap;
+    });
+    app.reportGoodTotal = sg;
+    app.reportScrapTotal = ss;
+    document.getElementById('batchGoodInput').value = sg;
+    document.getElementById('batchScrapInput').value = ss;
+    renderView3();
+    showToast('已同步顶部批次总数为当前明细之和');
+  }
+
+  function balanceLastRow() {
+    const jobs = app.batchJob.jobs;
+    if (!jobs.length) return;
+    let sumG = 0, sumS = 0;
+    jobs.forEach(j => {
+      const r = app.rowInputs[j.jobId] || { good: 0, scrap: 0 };
+      sumG += r.good;
+      sumS += r.scrap;
+    });
+    const diffG = app.reportGoodTotal - sumG;
+    const diffS = app.reportScrapTotal - sumS;
+    const last = jobs[jobs.length - 1];
+    const row = app.rowInputs[last.jobId];
+    row.good = Math.max(0, row.good + diffG);
+    row.scrap = Math.max(0, row.scrap + diffS);
+    row.manual = true;
+    app.allocMode = 'MANUAL';
+    renderView3();
+  }
+
+  function togglePayloadPreview() {
+    app.payloadVisible = !app.payloadVisible;
+    renderView3();
+  }
+
+  function buildPayloadObject() {
+    return {
+      batchJobId: app.batchJob.id,
+      batchJobCode: app.batchJob.code,
+      machineId: app.batchJob.machineCode,
+      allocationSource: app.allocMode === 'AUTO' ? 'AUTO_PRIORITY' : 'MANUAL_ADJUSTED',
+      totalProduced: app.reportGoodTotal,
+      totalScrapped: app.reportScrapTotal,
+      allocations: app.batchJob.jobs.map(j => {
+        const r = app.rowInputs[j.jobId] || { good: 0, scrap: 0 };
+        const ratio = app.reportGoodTotal > 0 ? Number((r.good / app.reportGoodTotal).toFixed(4)) : 0;
+        return {
+          jobId: j.jobId,
+          jobCode: j.jobCode,
+          workCode: j.workCode,
+          priority: j.priority,
+          produced: r.good,
+          scrapped: r.scrap,
+          ratio
+        };
+      })
+    };
+  }
+
+  function renderView3() {
+    const bj = app.batchJob;
+    const totalRep = bj.jobs.reduce((s, j) => s + getReportableGood(j), 0);
+    document.getElementById('maxReportableHint').textContent = `各单可报上限合计 ${totalRep} 件`;
+    document.getElementById('batchGoodInput').value = app.reportGoodTotal;
+    document.getElementById('batchScrapInput').value = app.reportScrapTotal;
+    document.getElementById('scrapRuleSelect').value = app.scrapRule;
+
+    const modeBadge = document.getElementById('allocModeBadge');
+    if (app.allocMode === 'AUTO') {
+      modeBadge.className = 'pill pill-batch';
+      modeBadge.textContent = '🤖 前端自动预分配';
+    } else {
+      modeBadge.className = 'pill pill-high';
+      modeBadge.textContent = '✏ 人工已手动微调';
+    }
+
+    const upBanner = document.getElementById('upstreamNoticeBanner');
+    if (app.upstreamCapWoA) {
+      upBanner.style.display = 'flex';
+      upBanner.innerHTML = '<span>⚠ <strong>WO-A 前道受限生效中：</strong>JOB-A01 当前可报上限为 30 件，超出部分已在前端自动预分配中顺延给下一优先级（WO-C / WO-B）。</span>';
+    } else {
+      upBanner.style.display = 'none';
+    }
+
+    let sumG = 0, sumS = 0;
+    const overLimitRows = [];
+    document.getElementById('allocTableBody').innerHTML = bj.jobs.map(j => {
+      const p = PRIO[j.priority];
+      const rep = getReportableGood(j);
+      const r = app.rowInputs[j.jobId] || { good: 0, scrap: 0, manual: false };
+      sumG += r.good;
+      sumS += r.scrap;
+      const isOver = r.good > rep;
+      if (isOver) overLimitRows.push(`${j.workCode}(填${r.good} > 上限${rep})`);
+      const ratioPct = app.reportGoodTotal > 0 ? ((r.good / app.reportGoodTotal) * 100).toFixed(1) : '0.0';
+
+      let st = '<span class="pill pill-low">待顺位</span>';
+      if (isOver) st = '<span class="pill pill-urgent">✖ 超可报上限</span>';
+      else if (r.manual) st = '<span class="pill pill-high">✏ 已手调</span>';
+      else if (r.good > 0 && r.good >= rep && rep > 0) st = '<span class="pill pill-ok">✔ 满额分配</span>';
+      else if (r.good > 0) st = '<span class="pill pill-normal">自动分配</span>';
+
+      return `
+        <tr>
+          <td><strong class="mono">${j.jobCode}</strong><div class="muted" style="font-size:11px;">${j.workCode} · ${j.product}</div></td>
+          <td><span class="pill pill-${p.cls}">${p.label}</span> <span class="mono muted" style="font-size:11px;">${j.due}</span></td>
+          <td class="mono">${j.produced} / ${j.plan}</td>
+          <td class="mono"><strong>${rep}</strong> ${app.upstreamCapWoA && j.workCode==='WO-A' ? '<span class="pill pill-high">受限</span>' : ''}</td>
+          <td class="mono">${ratioPct}%</td>
+          <td>
+            <input type="number" min="0" max="999" value="${r.good}"
+              class="num-inp mono ${isOver ? 'invalid' : (r.manual ? 'manual' : '')}"
+              oninput="onRowInputChange('${j.jobId}', 'good', this.value)" />
+          </td>
+          <td>
+            <input type="number" min="0" max="999" value="${r.scrap}"
+              class="num-inp mono ${r.manual ? 'manual' : ''}"
+              oninput="onRowInputChange('${j.jobId}', 'scrap', this.value)" />
+          </td>
+          <td>${st}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const diffG = app.reportGoodTotal - sumG;
+    const diffS = app.reportScrapTotal - sumS;
+    const vBar = document.getElementById('validationBar');
+    const submitBtn = document.getElementById('btnSubmitBatchReport');
+
+    if (overLimitRows.length > 0) {
+      vBar.className = 'banner banner-err';
+      vBar.innerHTML = `<span>✖ 超过明细可报上限：${overLimitRows.join('、')}，提交前请调减或点击重置自动预分配。</span>`;
+      submitBtn.disabled = true;
+    } else if (diffG !== 0 || diffS !== 0) {
+      vBar.className = 'banner banner-warn';
+      vBar.innerHTML = `
+        <span>⚠ 明细之和与批次录入总数不一致：合格差额 <strong class="mono">${diffG > 0 ? '+' + diffG : diffG}</strong>，报废差额 <strong class="mono">${diffS > 0 ? '+' + diffS : diffS}</strong></span>
+        <span style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-primary" onclick="syncTotalsFromRows()">同步批次总数为当前明细之和</button>
+          <button class="btn btn-sm" onclick="balanceLastRow()">按差额补平最后一行</button>
+        </span>
+      `;
+      submitBtn.disabled = true;
+    } else if (app.reportGoodTotal === 0 && app.reportScrapTotal === 0) {
+      vBar.className = 'banner banner-warn';
+      vBar.innerHTML = '<span>请输入大于 0 的合格或报废数量。</span>';
+      submitBtn.disabled = true;
+    } else {
+      vBar.className = 'banner banner-ok';
+      vBar.innerHTML = `<span>✔ 校验通过：明细合计 (${sumG} 合格 / ${sumS} 报废) ≡ 批次总量，且均未超单行上限，可原子提交落账。</span>`;
+      submitBtn.disabled = false;
+    }
+
+    const pre = document.getElementById('payloadPreview');
+    pre.style.display = app.payloadVisible ? 'block' : 'none';
+    document.getElementById('payloadToggleLabel').textContent = app.payloadVisible
+      ? '收起前后端提交 JSON 报文契约 ▴' : '展开前后端提交 JSON 报文契约 ▾';
+    pre.textContent = JSON.stringify(buildPayloadObject(), null, 2);
+
+    const recArea = document.getElementById('receiptListArea');
+    if (!app.receipts.length) {
+      recArea.innerHTML = '<div class="muted" style="font-size:12px;">暂无本次会话报工记录，点击上方「确认提交 BatchJob 报工」即可生成批次报工单与关联明细记录。</div>';
+    } else {
+      recArea.innerHTML = app.receipts.map((rec, idx) => `
+        <div style="border:1px solid var(--border,#e2e8f0);background:var(--background,#f8fafc);border-radius:8px;padding:9px 11px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong class="mono">${rec.batchReportCode}</strong>
+              <span class="pill ${rec.source==='AUTO_PRIORITY'?'pill-batch':'pill-high'}" style="margin-left:4px;">${rec.source==='AUTO_PRIORITY'?'自动预分配':'人工微调'}</span>
+              <span class="pill ${rec.status==='approved'?'pill-ok':'pill-normal'}" style="margin-left:4px;">${rec.status==='approved'?'已整批审核':'待整批审核'}</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="mono"><strong>+${rec.totalProduced}</strong> 合格 / ${rec.totalScrapped} 报废</span>
+              ${rec.status==='pending' ? `<button class="btn btn-sm btn-primary" onclick="approveReceipt(${idx})">模拟管理端整批审核</button>` : ''}
+            </div>
+          </div>
+          <div class="muted mono" style="font-size:11px;margin-top:5px;">
+            落账明细：${rec.lines.map(l => `${l.workCode}(${l.jobCode}): +${l.produced}好/${l.scrapped}废`).join(' | ')}
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+
+  function submitBatchReport() {
+    const payload = buildPayloadObject();
+    const lines = [];
+    for (const a of payload.allocations) {
+      const job = app.batchJob.jobs.find(j => j.jobId === a.jobId);
+      if (!job) continue;
+      if (a.produced > getReportableGood(job)) {
+        showToast(`${job.workCode} 超过可报上限，提交失败`);
+        return;
+      }
+      job.produced += a.produced;
+      job.scrapped += a.scrapped;
+      if (a.produced > 0 || a.scrapped > 0) {
+        lines.push({ jobCode: job.jobCode, workCode: job.workCode, produced: a.produced, scrapped: a.scrapped });
+      }
+    }
+    const idx = app.receipts.length + 1;
+    app.receipts.unshift({
+      batchReportCode: `BRPT-20261203-00${idx}`,
+      source: payload.allocationSource,
+      totalProduced: payload.totalProduced,
+      totalScrapped: payload.totalScrapped,
+      status: 'pending',
+      lines
+    });
+    const remTotal = app.batchJob.jobs.reduce((s, j) => s + getReportableGood(j), 0);
+    app.reportGoodTotal = Math.min(app.reportGoodTotal, remTotal);
+    app.reportScrapTotal = 0;
+    syncAutoPreAllocation();
+    renderAll();
+    showToast(`提交成功！已生成 ${lines.length} 条工单明细报工并扣减各单可报余额`);
+  }
+
+  function approveReceipt(idx) {
+    if (app.receipts[idx]) app.receipts[idx].status = 'approved';
+    renderView3();
+    showToast(`批次 ${app.receipts[idx].batchReportCode} 已整批审核通过`);
+  }
+
+  function resetDemo() {
+    initState();
+    renderAll();
+    showToast('已重置为初始演示状态');
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderView1();
+    renderView2();
+    renderView3();
+  }
+
+  initState();
+  renderAll();
+</script>
+</body>
+</html>
