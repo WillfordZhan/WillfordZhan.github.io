@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CodeGraph 在 Git Worktree 下的失效排查、APFS 克隆修复与 6 组受控 A/B 基准看板</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --muted: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --sub: #475569;
+    --dim: #64748b;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    line-height: 1.55;
+    font-size: 13px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--card); color: var(--sub); border: 1px solid var(--border);
+  }
+  .pill.green { background: var(--green-soft); color: var(--green); border-color: #a7f3d0; }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); border-color: #bfdbfe; }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+  .pill.red { background: var(--red-soft); color: var(--red); border-color: #fecaca; }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .tab-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--sub);
+    padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .tab-btn.active { background: var(--blue); color: #ffffff; border-color: var(--blue); }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card-title {
+    font-size: 14px; font-weight: 700; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 760px) {
+    .grid-4, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .kpi {
+    background: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .kpi-label { font-size: 11px; color: var(--dim); font-weight: 600; }
+  .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 11px; color: var(--sub); margin-top: 2px; }
+  .val-green { color: var(--green); }
+  .val-blue { color: var(--blue); }
+  .val-red { color: var(--red); }
+  .val-amber { color: var(--amber); }
+
+  .step-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 760px) { .step-grid { grid-template-columns: 1fr; } }
+  .step-card {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--card);
+    cursor: pointer; transition: all 0.15s ease; text-align: left;
+  }
+  .step-card:hover { border-color: var(--blue); }
+  .step-card.active { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 0 0 2px rgba(37,99,235,0.12); }
+  .step-num { font-size: 11px; font-weight: 700; color: var(--dim); }
+  .step-name { font-size: 13px; font-weight: 700; margin: 3px 0; }
+  .step-tag { font-size: 11px; color: var(--sub); }
+  .detail-box {
+    margin-top: 10px; background: var(--muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+  }
+  .detail-box h4 { font-size: 13px; margin-bottom: 6px; color: var(--text); }
+  .detail-box p { font-size: 12.5px; color: var(--sub); margin-bottom: 6px; }
+  .detail-box code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+    background: #e2e8f0; padding: 1px 5px; border-radius: 4px; color: #0f172a;
+  }
+
+  .seg-group { display: inline-flex; gap: 4px; background: var(--muted); padding: 3px; border-radius: 8px; border: 1px solid var(--border); }
+  .seg-btn {
+    border: 0; background: transparent; color: var(--sub); padding: 5px 10px; border-radius: 6px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .seg-btn.active { background: var(--card); color: var(--blue); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+
+  .chart-block { display: flex; flex-direction: column; gap: 10px; }
+  .bar-group { display: flex; flex-direction: column; gap: 5px; }
+  .bar-header { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--sub); }
+  .bar-row { display: grid; grid-template-columns: 128px 1fr 92px; align-items: center; gap: 8px; font-size: 12px; }
+  .bar-track { height: 18px; background: var(--muted); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 5px; transition: width 0.35s ease; }
+  .fill-gray { background: #94a3b8; }
+  .fill-amber { background: #f59e0b; }
+  .fill-green { background: #10b981; }
+  .fill-red { background: #ef4444; }
+  .bar-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { background: var(--muted); font-weight: 700; color: var(--sub); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag-ok { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--green-soft); color: var(--green); font-weight: 700; font-size: 11px; }
+  .tag-warn { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--amber-soft); color: var(--amber); font-weight: 700; font-size: 11px; }
+  .tag-bad { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--red-soft); color: var(--red); font-weight: 700; font-size: 11px; }
+  .svg-wrap { width: 100%; overflow-x: auto; }
+  .svg-wrap svg { width: 100%; height: auto; display: block; min-width: 680px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <div class="title">CodeGraph × Git Worktree 失效排查与 6 组受控 A/B 实测看板</div>
+      <div class="subtitle">5,869 文件多模块 Java 仓库 · APFS 写时复制克隆修复 · 揭露 MCP 落盘税与工具分工路由收益</div>
+    </div>
+    <div class="badge-row">
+      <span class="pill green">APFS Clone: 0.33s / 0 初始增量</span>
+      <span class="pill blue">合计轮数 -36.1% (36 → 23)</span>
+      <span class="pill amber">MCP 落盘率 100% → 0%</span>
+      <span class="pill">Cache Read -47.6%</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="t1">1. 失效链路与 APFS 修复</button>
+    <button class="tab-btn" data-tab="t2">2. 为什么默认 MCP 会输：落盘税图解</button>
+    <button class="tab-btn" data-tab="t3">3. 6 组受控 A/B 实测对比</button>
+    <button class="tab-btn" data-tab="t4">4. 工具分工矩阵与边界代价</button>
+  </div>
+
+  <!-- TAB 1 -->
+  <section id="t1" class="panel active">
+    <div class="grid-4">
+      <div class="kpi">
+        <div class="kpi-label">Worktree 索引覆盖率（修前）</div>
+        <div class="kpi-val val-red">0 / 全部</div>
+        <div class="kpi-sub">836MB 索引仅存于主仓根目录</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">APFS 写时复制克隆耗时</div>
+        <div class="kpi-val val-green">0.33s</div>
+        <div class="kpi-sub">cp -c 初始实体磁盘增量为 0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">增量 Sync 204 变更文件</div>
+        <div class="kpi-val val-blue">13.9s</div>
+        <div class="kpi-sub">含扫描与动态分派链接总计 32.75s</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">图谱规模（同步后）</div>
+        <div class="kpi-val">225,492</div>
+        <div class="kpi-sub">节点 · 547,259 边 · 5,869 文件</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>为什么所有新会话都跳过了 CodeGraph？（点击卡片查看每层断点与改法）</span>
+        <span class="pill red">4 级连锁短路</span>
+      </div>
+      <div class="step-grid" id="breakSteps">
+        <button class="step-card active" data-idx="0">
+          <div class="step-num">断点 01</div>
+          <div class="step-name">Worktree 无 .codegraph/</div>
+          <div class="step-tag">独立目录 + gitignore 忽略</div>
+        </button>
+        <button class="step-card" data-idx="1">
+          <div class="step-num">断点 02</div>
+          <div class="step-name">CodeGraph 不跨 worktree 查找</div>
+          <div class="step-tag">仅沿父目录树向上找索引</div>
+        </button>
+        <button class="step-card" data-idx="2">
+          <div class="step-num">断点 03</div>
+          <div class="step-name">MCP 降级无默认项目</div>
+          <div class="step-tag">Lazy 工具 + projectPath 必填</div>
+        </button>
+        <button class="step-card" data-idx="3">
+          <div class="step-num">断点 04</div>
+          <div class="step-name">全局 Prompt 强行短路</div>
+          <div class="step-tag">无 .codegraph 即完全跳过</div>
+        </button>
+      </div>
+      <div class="detail-box" id="breakDetail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>三层本地修复架构（零侵入业务仓库，绝不推送到远端）</span>
+        <span class="pill green">SQLite 全相对路径验证通过</span>
+      </div>
+      <div class="svg-wrap">
+        <svg viewBox="0 0 960 210" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+            <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+            </marker>
+          </defs>
+          <!-- Layer 1 -->
+          <rect x="14" y="24" width="210" height="162" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+          <text x="28" y="48" font-size="13" font-weight="700" fill="#1d4ed8">主仓模板索引（只读源）</text>
+          <text x="28" y="70" font-size="11.5" fill="#334155">/path/to/main-repo/.codegraph/</text>
+          <text x="28" y="92" font-size="11.5" fill="#475569">• codegraph.db (836 MB)</text>
+          <text x="28" y="112" font-size="11.5" fill="#475569">• nodes.file_path 全为相对路径</text>
+          <text x="28" y="132" font-size="11.5" fill="#475569">• files 表按 content_hash 校验</text>
+          <text x="28" y="156" font-size="11" fill="#059669" font-weight="700">✓ .git/hooks/post-checkout（本地）</text>
+          <text x="28" y="173" font-size="10.5" fill="#64748b">新建 worktree 时自动触发克隆</text>
+
+          <!-- Arrow 1 -->
+          <line x1="224" y1="105" x2="296" y2="105" stroke="#059669" stroke-width="2" marker-end="url(#arrG)"/>
+          <text x="233" y="90" font-size="11" font-weight="700" fill="#059669">APFS cp -c</text>
+          <text x="234" y="123" font-size="10.5" fill="#64748b">0.33s / 0 占用</text>
+
+          <!-- Layer 2 -->
+          <rect x="304" y="24" width="290" height="162" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+          <text x="318" y="48" font-size="13" font-weight="700" fill="#047857">~/.local/bin/codegraph-worktree-sync</text>
+          <text x="318" y="70" font-size="11.5" fill="#334155">1. 解析 --show-toplevel 与 --git-common-dir</text>
+          <text x="318" y="90" font-size="11.5" fill="#334155">2. 若主仓 WAL 非空先 PASSIVE checkpoint</text>
+          <text x="318" y="110" font-size="11.5" fill="#334155">3. 原子临时文件 cp -c 克隆 + mv 落位</text>
+          <text x="318" y="130" font-size="11.5" fill="#334155">4. 后台异步增量 codegraph sync</text>
+          <text x="318" y="154" font-size="11" fill="#d97706" font-weight="700">护栏：可用磁盘 &lt; 5GB 自动跳过，防 COW 撑爆</text>
+          <text x="318" y="173" font-size="10.5" fill="#64748b">不覆盖原仓库文件，.codegraph/ 已 gitignore</text>
+
+          <!-- Arrow 2 -->
+          <line x1="594" y1="105" x2="660" y2="105" stroke="#64748b" stroke-width="2" marker-end="url(#arr)"/>
+          <text x="602" y="92" font-size="11" font-weight="700" fill="#475569">实时拾取</text>
+          <text x="603" y="122" font-size="10.5" fill="#64748b">无需重启</text>
+
+          <!-- Layer 3 -->
+          <rect x="668" y="24" width="278" height="162" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+          <text x="682" y="48" font-size="13" font-weight="700" fill="#6d28d9">3 份本地全局 Prompt 同步修复</text>
+          <text x="682" y="70" font-size="11.5" fill="#334155">• ~/.gemini/GEMINI.md</text>
+          <text x="682" y="88" font-size="11.5" fill="#334155">• ~/.codex/AGENTS.md</text>
+          <text x="682" y="106" font-size="11.5" fill="#334155">• ~/.claude/CLAUDE.md</text>
+          <text x="682" y="130" font-size="11.5" fill="#475569">规则 1：worktree 缺索引时自动克隆同步</text>
+          <text x="682" y="150" font-size="11.5" fill="#475569">规则 2：优先 codegraph node/callers CLI</text>
+          <text x="682" y="170" font-size="11.5" fill="#475569">规则 3：全仓文件枚举直走 git grep</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2 -->
+  <section id="t2" class="panel">
+    <div class="grid-3">
+      <div class="kpi">
+        <div class="kpi-label">MCP codegraph_explore 单次输出</div>
+        <div class="kpi-val val-amber">22–26 KB</div>
+        <div class="kpi-sub">即使传 maxFiles=3 仍吐满 ~26KB 预算</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Antigravity MCP 落盘率</div>
+        <div class="kpi-val val-red">14 / 14 (100%)</div>
+        <div class="kpi-sub">超过 ~10KB 全量落盘，无首行预览</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">codegraph node CLI 单次输出</div>
+        <div class="kpi-val val-green">2–6 KB</div>
+        <div class="kpi-sub">1s 内 inline 直出大纲+行号+调用者</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>时序拆解：为什么默认 MCP 在 Task 2 反而比不用 CodeGraph 慢 48 秒？</span>
+        <span class="pill amber">二次读盘税 + 工具误用</span>
+      </div>
+      <div class="svg-wrap">
+        <svg viewBox="0 0 960 275" xmlns="http://www.w3.org/2000/svg">
+          <!-- Row 1: Default MCP -->
+          <text x="14" y="24" font-size="12.5" font-weight="700" fill="#dc2626">路径 A：默认 MCP codegraph_explore（实测 14 次调用 → 14 次落盘 → 15 次二次 read_file）</text>
+          <rect x="14" y="36" width="175" height="54" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="26" y="57" font-size="11.5" font-weight="700" fill="#991b1b">Turn N: call_mcp_tool</text>
+          <text x="26" y="75" font-size="11" fill="#7f1d1d">codegraph_explore (26KB)</text>
+
+          <line x1="189" y1="63" x2="225" y2="63" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="230" y="36" width="215" height="54" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+          <text x="242" y="57" font-size="11.5" font-weight="700" fill="#92400e">客户端截断落盘（无预览）</text>
+          <text x="242" y="75" font-size="11" fill="#78350f">saved to steps/&lt;N&gt;/output.txt</text>
+
+          <line x1="445" y1="63" x2="481" y2="63" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="486" y="36" width="205" height="54" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="498" y="57" font-size="11.5" font-weight="700" fill="#991b1b">Turn N+1: read_file(output.txt)</text>
+          <text x="498" y="75" font-size="11" fill="#7f1d1d">被迫多花 1 整轮读刚吐出的内容</text>
+
+          <line x1="691" y1="63" x2="727" y2="63" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="732" y="36" width="214" height="54" rx="8" fill="#f1f5f9" stroke="#cbd5e1"/>
+          <text x="744" y="57" font-size="11.5" font-weight="700" fill="#334155">叠加失误（Task 2 实录）</text>
+          <text x="744" y="75" font-size="11" fill="#475569">callers 传类名 + 试 rg 报错 → +3 轮</text>
+
+          <!-- Divider -->
+          <line x1="14" y1="115" x2="946" y2="115" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+
+          <!-- Row 2: Tuned Hybrid -->
+          <text x="14" y="142" font-size="12.5" font-weight="700" fill="#059669">路径 B：调优路由（CodeGraph CLI 零落盘直出 + 全仓枚举直走 git grep → 0 次落盘）</text>
+          <rect x="14" y="154" width="265" height="58" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="26" y="176" font-size="11.5" font-weight="700" fill="#065f46">Turn 1（并行）：按题型精准分流</text>
+          <text x="26" y="195" font-size="11" fill="#047857">• 符号/SPI/调用链 → codegraph node (5.5KB)</text>
+
+          <rect x="14" y="218" width="265" height="40" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+          <text x="26" y="242" font-size="11" fill="#1e40af">• 全仓计数/模块枚举 → git grep -l (0.1s)</text>
+
+          <line x1="279" y1="183" x2="335" y2="183" stroke="#059669" stroke-width="2" marker-end="url(#arrG)"/>
+          <line x1="279" y1="238" x2="335" y2="205" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="342" y="156" width="275" height="96" rx="8" fill="#ecfdf5" stroke="#34d399" stroke-width="1.5"/>
+          <text x="356" y="180" font-size="12" font-weight="700" fill="#065f46">单轮 inline 直出，零落盘税</text>
+          <text x="356" y="200" font-size="11" fill="#334155">• 立即拿到全类成员签名 + 精确行号</text>
+          <text x="356" y="218" font-size="11" fill="#334155">• 立即拿到 134 个引用类的模块分布</text>
+          <text x="356" y="236" font-size="11" fill="#059669" font-weight="700">✓ 0 次 output.txt 读盘，0 次 rg 试错</text>
+
+          <line x1="617" y1="204" x2="665" y2="204" stroke="#059669" stroke-width="2" marker-end="url(#arrG)"/>
+
+          <rect x="672" y="156" width="274" height="96" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+          <text x="686" y="180" font-size="12" font-weight="700" fill="#0f172a">定向并发 read_file 核验细节</text>
+          <text x="686" y="200" font-size="11" fill="#475569">• 只读命中关键行段，上下文不膨胀</text>
+          <text x="686" y="218" font-size="11" fill="#475569">• Task 1：21 轮 → 11 轮（-47.6%）</text>
+          <text x="686" y="236" font-size="11" fill="#059669" font-weight="700">• Task 2：15 轮 → 12 轮（反超对照组）</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3 -->
+  <section id="t3" class="panel">
+    <div class="card">
+      <div class="card-title">
+        <span>6 组受控 A/B 基准对比（同模型、同工作区、逐组串行防 IO 竞争）</span>
+        <div class="seg-group" id="taskSwitch">
+          <button class="seg-btn active" data-scope="total">两任务合计</button>
+          <button class="seg-btn" data-scope="t1">Task 1：跨模块 SPI 链路</button>
+          <button class="seg-btn" data-scope="t2">Task 2：全仓调用方与补偿</button>
+        </div>
+      </div>
+
+      <div class="grid-4" id="scopeKpis" style="margin-bottom:14px;"></div>
+      <div class="grid-2" id="scopeCharts"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>原始会话日志精确指标总账（全部取自 transcript.jsonl）</span></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>实验组</th>
+              <th class="num">推理轮数</th>
+              <th class="num">端到端耗时</th>
+              <th class="num">探索工具数</th>
+              <th class="num">MCP 落盘 / 读盘</th>
+              <th class="num">新增 Input Token</th>
+              <th class="num">Cache Read Token</th>
+              <th>结论</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>T1 · 无 CodeGraph 对照</strong></td>
+              <td class="num">21</td><td class="num">311.0s</td><td class="num">49</td>
+              <td class="num">0 / 0</td><td class="num">162,391</td><td class="num">1,411,015</td>
+              <td><span class="tag-warn">基线</span></td>
+            </tr>
+            <tr>
+              <td><strong>T1 · 默认 MCP CodeGraph</strong></td>
+              <td class="num">14 (-33.3%)</td><td class="num">204.0s (-34.4%)</td><td class="num">42</td>
+              <td class="num">9 / 9</td><td class="num">159,320 (-1.9%)</td><td class="num">1,164,766 (-17.5%)</td>
+              <td><span class="tag-ok">胜出但有落盘税</span></td>
+            </tr>
+            <tr>
+              <td><strong>T1 · 调优路由 CodeGraph</strong></td>
+              <td class="num"><strong>11 (-47.6%)</strong></td><td class="num"><strong>186.0s (-40.2%)</strong></td><td class="num">44</td>
+              <td class="num"><strong>0 / 0</strong></td><td class="num"><strong>104,819 (-35.5%)</strong></td><td class="num"><strong>564,788 (-60.0%)</strong></td>
+              <td><span class="tag-ok">全场最优</span></td>
+            </tr>
+            <tr>
+              <td><strong>T2 · 无 CodeGraph 对照</strong></td>
+              <td class="num">15</td><td class="num">207.0s</td><td class="num">39</td>
+              <td class="num">0 / 0</td><td class="num">92,773</td><td class="num">602,459</td>
+              <td><span class="tag-warn">基线</span></td>
+            </tr>
+            <tr>
+              <td><strong>T2 · 默认 MCP CodeGraph</strong></td>
+              <td class="num">17 (+13.3%)</td><td class="num">255.0s (+23.2%)</td><td class="num">42</td>
+              <td class="num">5 / 6</td><td class="num">121,959 (+31.5%)</td><td class="num">1,112,270 (+84.6%)</td>
+              <td><span class="tag-bad">被落盘税反杀</span></td>
+            </tr>
+            <tr>
+              <td><strong>T2 · 调优路由 CodeGraph</strong></td>
+              <td class="num"><strong>12 (-20.0%)</strong></td><td class="num"><strong>198.0s (-4.3%)</strong></td><td class="num">39</td>
+              <td class="num"><strong>0 / 0</strong></td><td class="num"><strong>78,520 (-15.4%)</strong></td><td class="num"><strong>490,235 (-18.6%)</strong></td>
+              <td><span class="tag-ok">反超对照组</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4 -->
+  <section id="t4" class="panel">
+    <div class="card">
+      <div class="card-title"><span>最终沉淀的工程工具分工矩阵</span></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>代码调研场景</th>
+              <th>推荐首跳工具</th>
+              <th>避坑要点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>跨模块调用链 / 接口与 SPI 动态分派</strong></td>
+              <td><code>codegraph node &lt;Symbol&gt;</code> + <code>codegraph explore</code> (CLI)</td>
+              <td>Antigravity 下避免反复用大输出 MCP 触发 &gt;10KB 落盘；<code>node</code> 仅 2–6KB 零落盘直出</td>
+            </tr>
+            <tr>
+              <td><strong>查具体方法的调用方（影响面）</strong></td>
+              <td><code>codegraph callers &lt;methodName&gt;</code></td>
+              <td>传<strong>方法名</strong>（如 <code>executeTenant</code>），不要传类名（传类名仅返回 import namespace:1）</td>
+            </tr>
+            <tr>
+              <td><strong>全仓引用计数 / 按模块枚举文件列表</strong></td>
+              <td><code>git grep -l</code> + <code>awk/sort</code></td>
+              <td>CodeGraph callers 默认截断 20 条，广度枚举直接用 <code>git grep</code> 0.1s 扫完；缺 <code>rg</code> 时勿试错</td>
+            </tr>
+            <tr>
+              <td><strong>中文注释 / 业务字面量 / 配置项检索</strong></td>
+              <td><code>git grep -n</code></td>
+              <td>图谱索引符号与调用边，不擅长非符号字面量检索</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>残留代价与运维护栏</span></div>
+      <div class="grid-2">
+        <div class="detail-box" style="margin-top:0;">
+          <h4>代价 1：增量 Sync 触发 SQLite COW 页分裂</h4>
+          <p><code>cp -c</code> 克隆瞬间占用为 0；但如果主仓索引滞后较多（实测落后 204 个文件），增量 <code>codegraph sync</code> 重写 SQLite B-Tree/FTS 页会产生约 634 MB 的 COW 增量。</p>
+          <p><strong>缓解</strong>：定期同步主仓索引缩小差异；在 <code>post-checkout</code> hook 中设置 <code>可用磁盘 &lt; 5GB</code> 自动跳过护栏；删除旧 worktree 时索引随目录自动回收。</p>
+        </div>
+        <div class="detail-box" style="margin-top:0;">
+          <h4>代价 2：全局 Prompt 升级覆盖与本地约束</h4>
+          <p>后续若执行 <code>codegraph install / upgrade</code>，可能会覆盖 <code>&lt;!-- CODEGRAPH_START --&gt;</code> 区块。</p>
+          <p><strong>缓解</strong>：将 worktree 自动补全与场景分工规则独立写在 <code>&lt;!-- CODEGRAPH_END --&gt;</code> 之后的独立章节，且所有脚本、hook 与 Prompt 均留在用户本地目录，不污染共享业务仓库。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const breakDetails = [
+    {
+      title: '断点 01：Worktree 根目录下没有任何 .codegraph/ 索引目录',
+      body: '实查多任务工作区目录下的全部 Git worktree，<code>.codegraph/</code> 数量为 0；唯一建好的 836MB 索引只放在主仓库根目录（<code>/path/to/main-repo/.codegraph/</code>）。因为 <code>.codegraph/</code> 已加入 <code>.gitignore</code>，每次新建 worktree 都不会自带索引。',
+      fix: '解法：验证 <code>codegraph.db</code> 内 <code>nodes.file_path</code> 与 <code>files.path</code> 均为相对路径 + SHA-256 <code>content_hash</code> 后，用 macOS APFS <code>cp -c</code> 写时复制克隆主仓 DB（0.33s / 0 初始磁盘增量），再异步增量 <code>codegraph sync</code>。'
+    },
+    {
+      title: '断点 02：CodeGraph 只向上找父目录，不沿 git worktree 回退主仓',
+      body: 'CodeGraph 的查找策略是从当前 cwd 逐级向上找最近的 <code>.codegraph/</code>。当 worktree 放在主仓外部（如 <code>~/workspaces/&lt;repo&gt;/&lt;task&gt;</code>）时，父目录链完全不经过主仓。此外源码 <code>sync/worktree.js</code> 明确禁止多 worktree 共享同一 SQLite 索引（防止并发写冲突与分支代码错位）。',
+      fix: '解法：绝不用软链（symlink）共享主仓 DB，而是让每个 worktree 通过 APFS COW 拥有独立可写的 <code>.codegraph/codegraph.db</code>，在主仓本地 <code>.git/hooks/post-checkout</code> 中自动触发。'
+    },
+    {
+      title: '断点 03：MCP 启动时降级为“无默认项目”且工具为 Lazy 加载',
+      body: 'MCP 服务在无 <code>.codegraph/</code> 的 worktree 下启动后，服务端在 <code>instructions.md</code> 中声明 <code>no default project</code> 并把 <code>projectPath</code> 变为必填参数；叠加客户端对 <code>codegraph_explore</code> 采用 Lazy 延迟加载，模型开局只看到工具名看不到详细 schema。',
+      fix: '解法：新 worktree 创建瞬间完成 APFS 克隆，MCP 无需重启即可实时拾取（live pickup）；并在本地 Prompt 中给出精确 CLI/MCP 调用姿势。'
+    },
+    {
+      title: '断点 04：全局规则写死“根目录无 .codegraph/ 则彻底跳过”',
+      body: '三份全局 Prompt（<code>GEMINI.md</code> / <code>AGENTS.md</code> / <code>CLAUDE.md</code>）中由 <code>codegraph install</code> 写入的默认规则明确要求：<code>If there is no .codegraph/ directory, skip CodeGraph entirely</code>。实际会话日志证实，模型首轮执行 <code>ls -la .codegraph</code> 报错后即刻彻底放弃。',
+      fix: '解法：同步更新 3 份本地全局 Prompt，支持识别 linked git worktree 主仓索引并自动调用 <code>codegraph-worktree-sync --bg .</code> 补全。'
+    }
+  ];
+
+  const breakDetailEl = document.getElementById('breakDetail');
+  function renderBreak(idx) {
+    const d = breakDetails[idx];
+    breakDetailEl.innerHTML = `<h4>${d.title}</h4><p><strong>现象与证据：</strong>${d.body}</p><p><strong>修复动作：</strong>${d.fix}</p>`;
+    document.querySelectorAll('#breakSteps .step-card').forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+    });
+  }
+  document.querySelectorAll('#breakSteps .step-card').forEach((el) => {
+    el.addEventListener('click', () => renderBreak(Number(el.dataset.idx)));
+  });
+  renderBreak(0);
+
+  const benchmarkData = {
+    total: {
+      kpis: [
+        { label: '推理轮数（调优 vs 无CG）', val: '23 vs 36', sub: '下降 36.1%（省 13 轮）', cls: 'val-green' },
+        { label: '端到端耗时（调优 vs 无CG）', val: '384s vs 518s', sub: '提速 25.9%（省 134 秒）', cls: 'val-blue' },
+        { label: '新增 Input Token', val: '183K vs 255K', sub: '节省 28.1%（MCP 版反而 +10.2%）', cls: 'val-green' },
+        { label: 'Cache Read Token', val: '1.06M vs 2.01M', sub: '下降 47.6%（MCP 版反而 +13.1%）', cls: 'val-blue' }
+      ],
+      metrics: [
+        { name: '推理轮数（Turns，越少越好）', unit: ' 轮', max: 40, rows: [
+          { label: '无 CodeGraph 对照', v: 36, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 31, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 23, cls: 'fill-green' }
+        ]},
+        { name: '端到端耗时（秒，越低越好）', unit: 's', max: 560, rows: [
+          { label: '无 CodeGraph 对照', v: 518, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 459, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 384, cls: 'fill-green' }
+        ]},
+        { name: '新增 Input Token（千 Token）', unit: 'K', max: 300, rows: [
+          { label: '无 CodeGraph 对照', v: 255.2, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 281.3, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 183.3, cls: 'fill-green' }
+        ]},
+        { name: 'Cache Read Token（百万 Token）', unit: 'M', max: 2.5, rows: [
+          { label: '无 CodeGraph 对照', v: 2.01, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 2.28, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 1.06, cls: 'fill-green' }
+        ]}
+      ]
+    },
+    t1: {
+      kpis: [
+        { label: 'Task 1 推理轮数', val: '11 vs 21', sub: '下降 47.6%（默认 MCP 为 14 轮）', cls: 'val-green' },
+        { label: 'Task 1 端到端耗时', val: '186s vs 311s', sub: '提速 40.2%（省 125 秒）', cls: 'val-blue' },
+        { label: 'Task 1 新增 Input', val: '104.8K vs 162.4K', sub: '节省 35.5%', cls: 'val-green' },
+        { label: 'Task 1 Cache Read', val: '0.56M vs 1.41M', sub: '下降 60.0%', cls: 'val-blue' }
+      ],
+      metrics: [
+        { name: '推理轮数（Turns）', unit: ' 轮', max: 24, rows: [
+          { label: '无 CodeGraph 对照', v: 21, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 14, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 11, cls: 'fill-green' }
+        ]},
+        { name: '端到端耗时（秒）', unit: 's', max: 340, rows: [
+          { label: '无 CodeGraph 对照', v: 311, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 204, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 186, cls: 'fill-green' }
+        ]},
+        { name: '新增 Input Token（千 Token）', unit: 'K', max: 180, rows: [
+          { label: '无 CodeGraph 对照', v: 162.4, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 159.3, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 104.8, cls: 'fill-green' }
+        ]},
+        { name: 'Cache Read Token（百万 Token）', unit: 'M', max: 1.6, rows: [
+          { label: '无 CodeGraph 对照', v: 1.41, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 1.16, cls: 'fill-amber' },
+          { label: '调优路由 CodeGraph', v: 0.56, cls: 'fill-green' }
+        ]}
+      ]
+    },
+    t2: {
+      kpis: [
+        { label: 'Task 2 推理轮数', val: '12 vs 15', sub: '下降 20.0%（默认 MCP 退化至 17 轮）', cls: 'val-green' },
+        { label: 'Task 2 端到端耗时', val: '198s vs 207s', sub: '快 4.3%（默认 MCP 慢至 255s）', cls: 'val-blue' },
+        { label: 'Task 2 新增 Input', val: '78.5K vs 92.8K', sub: '节省 15.4%（默认 MCP +31.5%）', cls: 'val-green' },
+        { label: 'Task 2 Cache Read', val: '0.49M vs 0.60M', sub: '下降 18.6%（默认 MCP +84.6%）', cls: 'val-blue' }
+      ],
+      metrics: [
+        { name: '推理轮数（Turns）', unit: ' 轮', max: 20, rows: [
+          { label: '无 CodeGraph 对照', v: 15, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 17, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 12, cls: 'fill-green' }
+        ]},
+        { name: '端到端耗时（秒）', unit: 's', max: 280, rows: [
+          { label: '无 CodeGraph 对照', v: 207, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 255, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 198, cls: 'fill-green' }
+        ]},
+        { name: '新增 Input Token（千 Token）', unit: 'K', max: 140, rows: [
+          { label: '无 CodeGraph 对照', v: 92.8, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 122.0, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 78.5, cls: 'fill-green' }
+        ]},
+        { name: 'Cache Read Token（百万 Token）', unit: 'M', max: 1.25, rows: [
+          { label: '无 CodeGraph 对照', v: 0.60, cls: 'fill-gray' },
+          { label: '默认 MCP CodeGraph', v: 1.11, cls: 'fill-red' },
+          { label: '调优路由 CodeGraph', v: 0.49, cls: 'fill-green' }
+        ]}
+      ]
+    }
+  };
+
+  function renderScope(key) {
+    const d = benchmarkData[key];
+    document.getElementById('scopeKpis').innerHTML = d.kpis.map(k => `
+      <div class="kpi">
+        <div class="kpi-label">${k.label}</div>
+        <div class="kpi-val ${k.cls}">${k.val}</div>
+        <div class="kpi-sub">${k.sub}</div>
+      </div>
+    `).join('');
+    document.getElementById('scopeCharts').innerHTML = d.metrics.map(m => `
+      <div class="card" style="padding:12px;">
+        <div class="bar-group">
+          <div class="bar-header"><span>${m.name}</span></div>
+          ${m.rows.map(r => `
+            <div class="bar-row">
+              <span>${r.label}</span>
+              <div class="bar-track"><div class="bar-fill ${r.cls}" style="width:${Math.min(100, (r.v / m.max) * 100).toFixed(1)}%"></div></div>
+              <span class="bar-num">${r.v}${m.unit}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+    document.querySelectorAll('#taskSwitch .seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scope === key);
+    });
+  }
+  document.querySelectorAll('#taskSwitch .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => renderScope(btn.dataset.scope));
+  });
+  renderScope('total');
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === id));
+    });
+  });
+</script>
+</body>
+</html>
