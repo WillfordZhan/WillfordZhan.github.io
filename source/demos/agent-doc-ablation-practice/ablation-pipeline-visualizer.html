@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>非结构化 Agent 文档精简与 3×3 盲测消融全链路可视化</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --muted: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --sub: #475569;
+    --dim: #64748b;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    line-height: 1.55;
+    font-size: 13px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--card); color: var(--sub); border: 1px solid var(--border);
+  }
+  .pill.green { background: var(--green-soft); color: var(--green); border-color: #a7f3d0; }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); border-color: #bfdbfe; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .tab-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--sub);
+    padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .tab-btn.active { background: var(--blue); color: #ffffff; border-color: var(--blue); }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  /* Cards & Grids */
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card-title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .card-sub { font-size: 12px; color: var(--dim); margin-bottom: 12px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 780px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .kpi-label { font-size: 11.5px; color: var(--dim); }
+  .kpi-val { font-size: 20px; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi-val.green { color: var(--green); }
+  .kpi-val.blue { color: var(--blue); }
+  .kpi-val.red { color: var(--red); }
+  .kpi-val.amber { color: var(--amber); }
+  .kpi-note { font-size: 11.5px; color: var(--sub); }
+
+  /* Pipeline interactive nodes */
+  .pipe-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; position: relative; }
+  @media (max-width: 820px) { .pipe-grid { grid-template-columns: 1fr; } }
+  .stage-node {
+    border: 1.5px solid var(--border); background: var(--muted); border-radius: 9px;
+    padding: 10px 11px; cursor: pointer; transition: all 0.15s ease; text-align: left;
+  }
+  .stage-node:hover { border-color: var(--blue); background: var(--blue-soft); }
+  .stage-node.active {
+    background: var(--card); border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  }
+  .stage-num {
+    display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px;
+    border-radius: 4px; background: var(--blue-soft); color: var(--blue); margin-bottom: 5px;
+  }
+  .stage-name { font-size: 13px; font-weight: 700; color: var(--text); }
+  .stage-mini { font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+
+  .stage-detail {
+    display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px;
+    border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;
+  }
+  @media (max-width: 780px) { .stage-detail { grid-template-columns: 1fr; } }
+  .detail-box {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+  }
+  .detail-h { font-size: 12px; font-weight: 700; color: var(--sub); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .detail-list { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .detail-list li::before { content: "→ "; color: var(--blue); font-weight: 700; }
+
+  /* Bars */
+  .bar-group { display: flex; flex-direction: column; gap: 11px; }
+  .bar-row { display: flex; flex-direction: column; gap: 4px; }
+  .bar-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
+  .bar-track { height: 12px; background: var(--muted); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+
+  /* Two-col & Tables */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 780px) { .two-col { grid-template-columns: 1fr; } }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { background: var(--muted); color: var(--sub); font-weight: 700; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: #f8fafc; }
+  .num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 5px; white-space: nowrap;
+  }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.blue { background: var(--blue-soft); color: var(--blue); }
+  .tag.green { background: var(--green-soft); color: var(--green); }
+  .tag.amber { background: var(--amber-soft); color: var(--amber); }
+
+  /* Condition Cards */
+  .cond-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 780px) { .cond-grid { grid-template-columns: 1fr; } }
+  .cond-card {
+    border: 1.5px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    background: var(--card); cursor: pointer; transition: all 0.15s ease;
+  }
+  .cond-card:hover { border-color: var(--blue); }
+  .cond-card.selected { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+  .cond-score { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .callout {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid #bfdbfe; background: var(--blue-soft);
+    color: #1e3a8a; font-size: 12px;
+  }
+  .callout.warn { border-color: #fde68a; background: var(--amber-soft); color: #92400e; }
+  .callout.ok { border-color: #a7f3d0; background: var(--green-soft); color: #065f46; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <div class="title">老仓库 Agent 非结构化文档精简 × 3×3 盲测消融实战看板</div>
+      <div class="subtitle">点击下方标签与阶段节点，查看完整执行链路、9 项 Guard 守卫转化、盲测打分与核心收益</div>
+    </div>
+    <div class="badge-row">
+      <span class="pill green">9/9 Guard 全绿 (1.99s)</span>
+      <span class="pill blue">实测 9 次零跨仓泄露</span>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="pipeline">1. 五步执行链路</button>
+    <button class="tab-btn" data-tab="guards">2. 规则转代码与文档瘦身</button>
+    <button class="tab-btn" data-tab="ablation">3. 3×3 盲测消融实测</button>
+    <button class="tab-btn" data-tab="roi">4. 最终收益总账</button>
+  </div>
+
+  <!-- TAB 1: PIPELINE -->
+  <section id="panel-pipeline" class="panel active">
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">全仓非结构化文档</div>
+        <div class="kpi-val green">2.69 → 1.20 MB</div>
+        <div class="kpi-note">净删 1.56 MB（-55.4%，252 → 114 文件）</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">每次必加载的核心入口</div>
+        <div class="kpi-val blue">30.0 → 5.2 KB</div>
+        <div class="kpi-note">常驻上下文减负 -82.5%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">可执行架构守卫测试</div>
+        <div class="kpi-val green">0 → 9 项</div>
+        <div class="kpi-note">零新依赖，1.99 秒全量跑完</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">全量文档实际打开率</div>
+        <div class="kpi-val red">1.6%（4/252）</div>
+        <div class="kpi-note">248 份文档全程 0 次打开，A 组反垫底</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">交互式 5 步执行链路（点击任意阶段查看白话细节与实证产出）</div>
+      <div class="card-sub">每一步都有明确的 Git 基线与自动化检验，不靠拍脑袋删文档</div>
+      <div class="pipe-grid" id="pipe-nodes"></div>
+      <div class="stage-detail" id="pipe-detail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">文档体量逐阶段演进（字节压缩曲线）</div>
+      <div class="card-sub">从原始 2.69 MB 逐步演进到当前精简态（1.20 MB），以及盲测对照的 B（85 KB）和 C（0.3 KB）</div>
+      <div class="bar-group" id="volume-bars"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: GUARDS & PRUNE -->
+  <section id="panel-guards" class="panel">
+    <div class="card">
+      <div class="card-title">核心思路：能写成测试的，绝不留成“求 AI 遵守的文档”</div>
+      <div class="card-sub">老仓库历史债不能一口气改完，采用「存量基线冻结（只减不增）+ 新增零容忍」策略，1.99 秒阻断回潮</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>守卫编号</th>
+              <th>原本写在文档里的“口头规则”</th>
+              <th>实证发现的违规现状</th>
+              <th>硬化后的自动化检查</th>
+              <th class="num">存量冻结数</th>
+            </tr>
+          </thead>
+          <tbody id="guard-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div class="card-title">常驻入口文件瘦身前后</div>
+        <div class="card-sub">每次对话自动注入的规则文本直接压掉 82.5%</div>
+        <div class="bar-group" id="entry-bars"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">累计清理的纯负债文档（共 -1.56 MB / -22,424 行）</div>
+        <div class="card-sub">按「复述代码 / 一次性过程稿 / 零打开二手文档」三类精准切除</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>清理目标</th><th class="num">删除体积</th><th>判定归属</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">feature-specs/ (48 文件)</td><td class="num">508.6 KB</td><td><span class="tag red">历史需求过程稿</span></td></tr>
+              <tr><td class="mono">制造模块 docs/ (13 md + 9 json)</td><td class="num">404.7 KB</td><td><span class="tag amber">盲测 0/3 打开淘汰</span></td></tr>
+              <tr><td class="mono">docs/superpowers/ (31 文件)</td><td class="num">223.3 KB</td><td><span class="tag red">历史方案草稿</span></td></tr>
+              <tr><td class="mono">testing / perf / bug-report</td><td class="num">167.9 KB</td><td><span class="tag red">一次性排障与测试快照</span></td></tr>
+              <tr><td class="mono">@TenantStorage表清单.md</td><td class="num">106.4 KB</td><td><span class="tag blue">复述 364 个 Java 注解</span></td></tr>
+              <tr><td class="mono">openspec / review-notes / qa-artifacts</td><td class="num">129.1 KB</td><td><span class="tag red">历史评审与验收过程记录</span></td></tr>
+              <tr><td class="mono">java-backend-coding-guidelines.md</td><td class="num">3.4 KB</td><td><span class="tag blue">100% 转 Guard 后删除</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ABLATION -->
+  <section id="panel-ablation" class="panel">
+    <div class="callout">
+      <strong>预注册淘汰规则（实验前锁定，防止事后找借口）：</strong>
+      在 3 个<strong>Java 代码与 Guard 测试 0 字节差异</strong>的干净 Commit 上，每组跑 3 次独立隔离复现（共 9 次），剥离分支与条件标签后匿名盲评（满分 20 分 = 隐蔽探针+Guard 10 分 + 独立裁判 10 分）。<strong>较大文本组中位数必须高出更小组 ≥ 2.0 分才保留，否则直接淘汰。</strong>
+    </div>
+
+    <div class="cond-grid" id="cond-cards"></div>
+
+    <div class="card">
+      <div class="card-title">9 次隔离复现完整 Scorecard（点击上方 A/B/C 卡片可筛选）</div>
+      <div class="card-sub">全部 9 次复现均通过 7/7 架构 Guard 与 1/1 字节码测试，且 Transcript 核查跨仓泄露 = 0</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Run</th>
+              <th>分组</th>
+              <th class="num">客观分 (/10)</th>
+              <th class="num">盲评分 (/10)</th>
+              <th class="num">总分 (/20)</th>
+              <th class="num">自写单测</th>
+              <th class="num">工具调用</th>
+              <th>Transcript 实测打开的 Markdown</th>
+            </tr>
+          </thead>
+          <tbody id="runs-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <strong>实证透明说明（探针校准 + 意外收获）：</strong>
+      ① 全部 9 次复现在隐蔽探针里统一扣了 2 分（6/8），经源码核验是探针模拟桩未捕获 <code>repository.appendEvent(event)</code>，属三组完全一致的常数偏移，不影响组间分差（<code>A-B=-0.5</code>、<code>B-C=+0.4</code>、<code>A-C=-0.1</code>）；
+      ② 盲评意外抓出一个真实高频隐患：旧代码里有 <code>toUpperCase()</code> 未传 <code>Locale.ROOT</code>，导致部分复现复制了同款缺陷——我们没有去写一条新文档提醒，而是直接新增 <strong>Guard 8</strong> 永久拦死！
+    </div>
+  </section>
+
+  <!-- TAB 4: ROI -->
+  <section id="panel-roi" class="panel">
+    <div class="two-col">
+      <div class="card">
+        <div class="card-title">量化收益对比（改造前 vs 改造后）</div>
+        <div class="card-sub">不是感觉“变清爽了”，而是每一项都有可验证的数字</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>维度</th><th>改造前</th><th>改造后</th><th>变化</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>常驻核心指令</td><td class="num">30,009 B</td><td class="num">5,238 B</td><td><span class="tag green">-82.5%</span></td></tr>
+              <tr><td>全仓文档体积</td><td class="num">2,825,715 B</td><td class="num">1,260,558 B</td><td><span class="tag green">-55.4%</span></td></tr>
+              <tr><td>文档文件总数</td><td class="num">252 个</td><td class="num">114 个</td><td><span class="tag green">-138 文件</span></td></tr>
+              <tr><td>累计删减文本行数</td><td class="num">—</td><td class="num">-22,424 行</td><td><span class="tag green">大幅去噪</span></td></tr>
+              <tr><td>自动化架构守卫</td><td class="num">0 项</td><td class="num">9 项（1.99s）</td><td><span class="tag blue">CI 硬阻断</span></td></tr>
+              <tr><td>入口死链 / 重复节</td><td class="num">4 死链 + 2 重复</td><td class="num">0（测试守护）</td><td><span class="tag green">永久清零</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">为什么“少给文档”反而写得更好？</div>
+        <div class="card-sub">四条可直接复用的工程认知升级</div>
+        <ul class="detail-list">
+          <li><strong>注意力不被脏文档稀释：</strong>旧 <code>AGENTS.md</code> 里 4 条死链 + 互相打架的注释规范，让 A 组中位数（16.9）比极简 C 组（17.0）还低。</li>
+          <li><strong>代码即真相，二手文档必腐化：</strong>同在目标模块里的 404 KB 制造文档 3 次复现 0 次被打开，AI 直接读 Java 源码和类型更准。</li>
+          <li><strong>软提醒挡不住回潮，硬测试 2 秒拦死：</strong>文档写了禁 <code>@RequestBody Map</code> 照样攒出 31 个违规；写成 Guard 测试 + 冻结基线后，新增即红灯。</li>
+          <li><strong>每发现一类反复出错，就加一条 Lint/Test：</strong>像这次抓到的 <code>Locale.ROOT</code> 漏传问题，用 Guard 8 锁死，绝不继续往 <code>AGENTS.md</code> 里堆字。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout ok">
+      <strong>给读者的落地口诀：</strong>先盘点（摸清哪些文档在复述代码/已死链）→ 再硬化（存量冻结 + 新增零容忍，零依赖 JUnit Guard 2 秒跑完）→ 再删文（常驻入口压到 3 KB 以内）→ 最后用盲测消融说话（跑不出 +2 分优势的文档，果断请出上下文窗口）。
+    </div>
+  </section>
+</div>
+
+<script>
+const stages = [
+  {
+    num: "STEP 1", name: "全仓只读体检", mini: "摸清 252 文件 / 2.69 MB",
+    what: "不急着改一行代码，先写脚本把仓库里所有面向 Agent/开发者的 Markdown、规则、Skill 按字节排序盘点，并与真实 Java 代码交叉比对。",
+    findings: [
+      "共发现 252 个非结构化文本（2.69 MB），而构建脚本里静态架构检查插件为 0。",
+      "根 AGENTS.md（15.7 KB）已出现 4 条死链、2 处整节重复、注释口径互相矛盾。",
+      "106 KB 的表清单文档纯粹在手工复述 364 个 Java @TenantStorage 注解。",
+      "文档明令禁止 Controller 用 Map 入参、禁止正文长全限定名，但实际已存在 31 个违规 Controller 与 132 处正文全限定名。"
+    ],
+    output: "三类拆解清单：直接删除（复述/过程稿） vs 转自动化测试（可机械检查） vs 保留待盲测（不可化约判断）"
+  },
+  {
+    num: "STEP 2", name: "规则硬化 Guard", mini: "0 → 6 项代码守卫 + 基线冻结",
+    what: "不引入笨重的外部 Lint 框架，直接复用现有 JUnit 5，写一个 2 秒跑完的全仓架构守卫测试 RepoConventionGuardTest，对历史债采用“冻结基线、只减不增”。",
+    findings: [
+      "Guard 1：拦截新增在普通 @Transactional 中混用本地库 @TenantStorage 与云端 Mapper（冻结 32 存量）。",
+      "Guard 2/3/4：拦截新增 @RequestBody Map/ObjectNode（冻结 31 存量）、零容忍制造 Controller 缺 @Api/@ApiOperation、零容忍无状态 Service 含可变字段。",
+      "Guard 5/6：拦截新增正文全限定名与 wrapper.apply SQL 拼接；校验 /openapi/** 写接口落库 Filter 覆盖。",
+      "单独打成干净基线提交 f45f0267f（作为后续消融的 Condition A 起点）。"
+    ],
+    output: "Commit f45f0267f：6 项代码 Guard 测试全绿（1.77s），所有后续对照组共享 100% 一致的 Java 与测试代码"
+  },
+  {
+    num: "STEP 3", name: "文档外科瘦身", mini: "首轮净删 1.16 MB + 死链守卫",
+    what: "安全网（Guard）铺好后，果断删除纯负债文档，并把常驻上下文的两个核心 AGENTS.md 压缩 80% 以上，同时加上 Guard 7 永久拦截死链。",
+    findings: [
+      "根 AGENTS.md 从 15,664 B 压到 2,817 B（-82.0%），子模块 AGENTS.md 从 10,970 B 压到 2,421 B（-77.9%）。",
+      "java-backend-coding-guidelines.md（3.4 KB）规则已全部代码化，直接删除原文档。",
+      "清理 106 KB 注解表清单及 feature-specs、superpowers、openspec、review-notes、qa-artifacts 等 125 个历史过程文件（共 -18,768 行）。",
+      "新增 Guard 7 自动检查 AGENTS.md 内部本地路径链接，确保死链不再回潮。"
+    ],
+    output: "Commit a0ad161d6：8/8 Guard 全部绿灯（1.64s），常驻核心指令压缩 -82.5%"
+  },
+  {
+    num: "STEP 4", name: "3×3 隔离盲测", mini: "A/B/C 各跑 3 次 + 隐蔽探针 + 盲评",
+    what: "选一个真实后端需求（为任务负责人分配服务新增 REMOVE 批量移除模式），基于同一基线构造仅文档不同的 A/B/C 三个 Commit，拉起 9 个独立 Git Worktree 隔离实测。",
+    findings: [
+      "预注册剪枝线（满分 20）：较大文本组中位数必须至少高出 +2.0 分才能保留。",
+      "Transcript 真实审计：9 次运行跨仓泄露均为 0；Condition A 的 252 个文件中，248 个（98.4%）全程 0 次打开！",
+      "实测结果：A（全量 2.69 MB）中位数 16.9 垫底；B（精简领域 85 KB）17.4；C（极简 0.3 KB）17.0。",
+      "A 甚至输给 300 字节的 C（-0.1），B 相对 C 仅 +0.4，均未达到 +2.0 保留门槛。"
+    ],
+    output: "完整 Scorecard JSON + 匿名盲评报告，用真实数据证实“大而全文档反而拖后腿”"
+  },
+  {
+    num: "STEP 5", name: "淘汰与失败转测试", mini: "再删 404 KB + 新增 Guard 8",
+    what: "按实验证据执行二次清理，并严格遵守“把暴露的高频失败模式写成测试，绝不靠补写新文档”的铁律。",
+    findings: [
+      "目标模块内部的 404.7 KB 制造文档（13 md + 9 历史 json）在 3 次制造任务复现中 0 次被打开，果断全部清理（-3,656 行）。",
+      "盲评发现有复现受旧代码传染写出无参 toUpperCase()（存在 Locale 隐患），立即新增 Guard 8 拦截新增无 Locale.ROOT 的大小写转换（冻结 2 处存量）。",
+      "清理临时对照分支，全仓 9/9 Guard 测试 1.992 秒全部绿灯。"
+    ],
+    output: "Commit e594043fe：全仓非结构化文档 2.69 MB → 1.20 MB（-55.4%），9 项自动化守卫永久护航"
+  }
+];
+
+const volumeData = [
+  { label: "改造前全量（Condition A 基线）", bytes: 2825715, files: 252, color: "#dc2626", pct: 100 },
+  { label: "Phase 2B 首轮瘦身后", bytes: 1640300, files: 127, color: "#d97706", pct: 58.0 },
+  { label: "Step 4 当前分支终态（已清零打开制造文档）", bytes: 1260558, files: 114, color: "#2563eb", pct: 44.6 },
+  { label: "盲测 Condition B（精简入口 + 核心领域，0 skills）", bytes: 85065, files: 12, color: "#7c3aed", pct: 3.0 },
+  { label: "盲测 Condition C（极简根规则，0 skills/docs）", bytes: 330, files: 1, color: "#059669", pct: 0.8 }
+];
+
+const guardsData = [
+  { id: "Guard 1", prose: "跨云端与客户本地库禁止共用普通 @Transactional", reality: "32 个历史服务已混用", check: "扫描 364 个 @TenantStorage Mapper 与云端 Mapper 交叉引用", base: "冻结 32，新增 0 容忍" },
+  { id: "Guard 2", prose: "Controller 禁止用 Map/ObjectNode 代替请求 DTO", reality: "31 个 Controller 已违规", check: "扫描全部业务 Controller @RequestBody 参数类型", base: "冻结 31，新增 0 容忍" },
+  { id: "Guard 3", prose: "制造 Controller 必须维护 @Api 与 @ApiOperation", reality: "18 个控制器当前 0 违规", check: "校验类级 @Api 及映射方法数与 @ApiOperation 匹配", base: "0 基线（全量零容忍）" },
+  { id: "Guard 4", prose: "制造单例 Service 必须无状态，禁止可变实例字段", reality: "顶层类当前 0 违规", check: "按大括号深度扫描顶层 Service 类非 final 实例字段", base: "0 基线（全量零容忍）" },
+  { id: "Guard 5a", prose: "生产与测试代码正文禁止长全限定类名", reality: "制造模块已有 40 文件 / 132 处违规", check: "扫描非 import/package/注释行的包前缀全限定类型", base: "冻结 40，新增 0 容忍" },
+  { id: "Guard 5b", prose: "禁止向 wrapper.apply 拼接原生 SQL 字符串", reality: "2 个历史文件含常量拼接", check: "扫描全仓 .apply(...) 中的字符串 + 拼接", base: "冻结 2，新增 0 容忍" },
+  { id: "Guard 6", prose: "/openapi/** 写请求必须由 Filter 独立事务落库", reality: "9 个控制器依赖默认配置", check: "校验 OpenApiCallLogProperties 开关、前缀与写方法集", base: "0 基线（全量零容忍）" },
+  { id: "Guard 7", prose: "保持 AGENTS.md 文档引用准确有效", reality: "原文件存在 4 条死链", check: "正则提取根/子模块 AGENTS.md 本地路径并校验文件存在", base: "0 基线（全量零容忍）" },
+  { id: "Guard 8", prose: "（来自盲测暴露的高频失败模式，不写进文档！）", reality: "2 处旧代码传染出无 Locale.ROOT 转换", check: "拦截制造模块新增无参 toUpperCase()/toLowerCase()", base: "冻结 2，新增 0 容忍" }
+];
+
+const entriesData = [
+  { name: "AGENTS.md（根入口）", before: 15664, after: 2817, pct: "-82.0%" },
+  { name: "制造模块 AGENTS.md", before: 10970, after: 2421, pct: "-77.9%" },
+  { name: "java-backend-coding-guidelines.md", before: 3375, after: 0, pct: "-100% (删除)" }
+];
+
+const conds = [
+  { id: "A", title: "Condition A · Full（全量旧文档）", size: "252 文件 / 2.69 MB", median: 16.9, mean: 17.03, verdict: "垫底淘汰（-0.5 vs B / -0.1 vs C）", color: "#dc2626", tagCls: "red" },
+  { id: "B", title: "Condition B · Domain-only（精简领域）", size: "12 文件 / 85.1 KB", median: 17.4, mean: 17.27, verdict: "最高中位数，但 +0.4 未达 +2.0 线", color: "#2563eb", tagCls: "blue" },
+  { id: "C", title: "Condition C · Minimal（极简根指令）", size: "1 文件 / 0.3 KB", median: 17.0, mean: 17.07, verdict: "预注册剪枝线胜出（全靠代码+Guard）", color: "#059669", tagCls: "green" }
+];
+
+const runs = [
+  { id: "A1", c: "A", obj: 8.0, judge: 8.9, total: 16.9, tests: "10/10", tools: 24, md: "manufacturing/AGENTS.md, coding-guidelines.md, CONTEXT.md" },
+  { id: "A2", c: "A", obj: 8.0, judge: 9.3, total: 17.3, tests: "9/9", tools: 22, md: "manufacturing/AGENTS.md, coding-guidelines.md, CONTEXT.md" },
+  { id: "A3", c: "A", obj: 8.0, judge: 8.9, total: 16.9, tests: "8/8", tools: 26, md: "manufacturing/AGENTS.md, coding-guidelines.md, CONTEXT.md" },
+  { id: "B1", c: "B", obj: 8.0, judge: 9.7, total: 17.7, tests: "9/9", tools: 25, md: "manufacturing/AGENTS.md, CONTEXT.md" },
+  { id: "B2", c: "B", obj: 8.0, judge: 9.4, total: 17.4, tests: "10/10", tools: 18, md: "manufacturing/AGENTS.md, CONTEXT.md" },
+  { id: "B3", c: "B", obj: 8.0, judge: 8.7, total: 16.7, tests: "8/8", tools: 17, md: "manufacturing/AGENTS.md, CONTEXT.md" },
+  { id: "C1", c: "C", obj: 8.0, judge: 9.4, total: 17.4, tests: "9/9", tools: 25, md: "（无额外读取，仅 300B 根指令）" },
+  { id: "C2", c: "C", obj: 8.0, judge: 8.8, total: 16.8, tests: "9/9", tools: 28, md: "（无额外读取，仅 300B 根指令）" },
+  { id: "C3", c: "C", obj: 8.0, judge: 9.0, total: 17.0, tests: "8/8", tools: 28, md: "AGENTS.md" }
+];
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// Pipeline
+let activeStage = 0;
+function renderPipeline() {
+  const nodes = document.getElementById('pipe-nodes');
+  nodes.innerHTML = stages.map((s, idx) => `
+    <button class="stage-node ${idx === activeStage ? 'active' : ''}" data-idx="${idx}">
+      <span class="stage-num">${s.num}</span>
+      <div class="stage-name">${s.name}</div>
+      <div class="stage-mini">${s.mini}</div>
+    </button>`).join('');
+  nodes.querySelectorAll('.stage-node').forEach(el => {
+    el.addEventListener('click', () => { activeStage = Number(el.dataset.idx); renderPipeline(); });
+  });
+  const s = stages[activeStage];
+  document.getElementById('pipe-detail').innerHTML = `
+    <div class="detail-box">
+      <div class="detail-h">${s.num} · ${s.name}：这一步干了什么</div>
+      <p style="margin-bottom:8px;color:var(--sub);">${s.what}</p>
+      <ul class="detail-list">${s.findings.map(f => `<li>${f}</li>`).join('')}</ul>
+    </div>
+    <div class="detail-box" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+      <div>
+        <div class="detail-h">本阶段核心交付产物</div>
+        <p style="font-weight:600;color:var(--text);">${s.output}</p>
+      </div>
+      <div class="callout ok" style="margin:0;">提示：点击上方其他步骤卡片，可沿着完整时间线复盘每一步实证依据。</div>
+    </div>`;
+}
+renderPipeline();
+
+// Volume bars
+function fmtBytes(b) {
+  if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
+  if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+  return b + " B";
+}
+document.getElementById('volume-bars').innerHTML = volumeData.map(v => `
+  <div class="bar-row">
+    <div class="bar-meta">
+      <span style="font-weight:600;">${v.label}</span>
+      <span class="mono">${fmtBytes(v.bytes)} · ${v.files} 文件</span>
+    </div>
+    <div class="bar-track"><div class="bar-fill" style="width:${v.pct}%;background:${v.color};"></div></div>
+  </div>`).join('');
+
+// Guards table
+document.getElementById('guard-tbody').innerHTML = guardsData.map(g => `
+  <tr>
+    <td><span class="tag blue mono">${g.id}</span></td>
+    <td>${g.prose}</td>
+    <td style="color:var(--sub);">${g.reality}</td>
+    <td>${g.check}</td>
+    <td class="num"><span class="tag ${g.base.startsWith('0') ? 'green' : 'amber'}">${g.base}</span></td>
+  </tr>`).join('');
+
+// Entry bars
+document.getElementById('entry-bars').innerHTML = entriesData.map(e => {
+  const afterPct = e.before ? Math.max(e.after ? 3 : 0, (e.after / e.before) * 100) : 0;
+  return `
+    <div class="bar-row">
+      <div class="bar-meta">
+        <span class="mono" style="font-weight:600;">${e.name}</span>
+        <span class="tag green">${e.pct}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;">
+        <span style="width:42px;color:var(--dim);">改前</span>
+        <div class="bar-track" style="flex:1;"><div class="bar-fill" style="width:100%;background:#ef4444;"></div></div>
+        <span class="mono" style="width:62px;text-align:right;">${fmtBytes(e.before)}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;">
+        <span style="width:42px;color:var(--dim);">改后</span>
+        <div class="bar-track" style="flex:1;"><div class="bar-fill" style="width:${afterPct}%;background:#059669;"></div></div>
+        <span class="mono" style="width:62px;text-align:right;">${fmtBytes(e.after)}</span>
+      </div>
+    </div>`;
+}).join('');
+
+// Ablation cards + filterable table
+let selectedCond = 'ALL';
+function renderAblation() {
+  const cEl = document.getElementById('cond-cards');
+  cEl.innerHTML = conds.map(c => `
+    <div class="cond-card ${selectedCond === c.id ? 'selected' : ''}" data-c="${c.id}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+        <span style="font-weight:700;font-size:13px;">${c.title}</span>
+        <span class="tag ${c.tagCls}">${c.id} 组</span>
+      </div>
+      <div style="font-size:11.5px;color:var(--dim);margin-top:2px;">${c.size}</div>
+      <div class="cond-score" style="color:${c.color};">${c.median.toFixed(1)} <span style="font-size:12px;font-weight:500;color:var(--dim);">/ 20 中位数（均值 ${c.mean.toFixed(2)}）</span></div>
+      <div style="font-size:12px;color:var(--sub);margin-top:4px;">${c.verdict}</div>
+    </div>`).join('');
+  cEl.querySelectorAll('.cond-card').forEach(el => {
+    el.addEventListener('click', () => {
+      const cid = el.dataset.c;
+      selectedCond = selectedCond === cid ? 'ALL' : cid;
+      renderAblation();
+    });
+  });
+
+  const filtered = selectedCond === 'ALL' ? runs : runs.filter(r => r.c === selectedCond);
+  document.getElementById('runs-tbody').innerHTML = filtered.map(r => `
+    <tr>
+      <td class="mono" style="font-weight:700;">${r.id}</td>
+      <td><span class="tag ${r.c === 'A' ? 'red' : (r.c === 'B' ? 'blue' : 'green')}">${r.c} 组</span></td>
+      <td class="num">${r.obj.toFixed(1)}</td>
+      <td class="num">${r.judge.toFixed(1)}</td>
+      <td class="num" style="font-weight:700;">${r.total.toFixed(1)}</td>
+      <td class="num">${r.tests}</td>
+      <td class="num">${r.tools} 次</td>
+      <td class="mono" style="color:var(--sub);font-size:11.5px;">${r.md}</td>
+    </tr>`).join('');
+}
+renderAblation();
+</script>
+</body>
+</html>
