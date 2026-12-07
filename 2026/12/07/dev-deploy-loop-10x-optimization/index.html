@@ -1,0 +1,835 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="詹文杰">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="上一篇把多模块 Java 仓库的 CI 构建从 216 秒压到 29 秒 之后，实际跑完一轮「改代码 → 本地单测 → 推送等 CI → 部署容器 → 等启动 → 切流」体感上依然要 8–11 分钟。CI 不再是唯一瓶颈，真正的时间被分散吃掉在本地编译、SSH 握手、重复巡检和粗粒度盲等里。 为了不靠拍脑袋优化，我们直接拉取了近 21 天的 546 个 AI 编码会话日志（75 个 Antigra">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录">
+<meta property="og:url" content="https://willfordzhan.github.io/2026/12/07/dev-deploy-loop-10x-optimization/index.html">
+<meta property="og:site_name" content="味儿福德詹的小站">
+<meta property="og:description" content="上一篇把多模块 Java 仓库的 CI 构建从 216 秒压到 29 秒 之后，实际跑完一轮「改代码 → 本地单测 → 推送等 CI → 部署容器 → 等启动 → 切流」体感上依然要 8–11 分钟。CI 不再是唯一瓶颈，真正的时间被分散吃掉在本地编译、SSH 握手、重复巡检和粗粒度盲等里。 为了不靠拍脑袋优化，我们直接拉取了近 21 天的 546 个 AI 编码会话日志（75 个 Antigra">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-07T09:35:00.000Z">
+<meta property="article:modified_time" content="2026-12-07T09:35:26.217Z">
+<meta property="article:author" content="詹文杰">
+<meta property="article:tag" content="AI工作日志">
+<meta property="article:tag" content="CI&#x2F;CD">
+<meta property="article:tag" content="SSH">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="Maven">
+<meta property="article:tag" content="工程效能">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+    <meta name="referrer" content="no-referrer-when-downgrade">
+  
+  
+  <title>从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录 - 味儿福德詹的小站</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"willfordzhan.github.io","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>味儿福德詹的小站</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/AI/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>AI</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-07 17:35" pubdate>
+          2026年12月7日 下午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          2.9k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          24 分钟
+        
+      </span>
+    
+
+    
+    
+      
+        <span id="busuanzi_container_page_pv" style="display: none">
+          <i class="iconfont icon-eye" aria-hidden="true"></i>
+          <span id="busuanzi_value_page_pv"></span> 次
+        </span>
+        
+
+      
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>上一篇把多模块 Java 仓库的 CI 构建从 <strong>216 秒压到 29 秒</strong> 之后，实际跑完一轮「改代码 → 本地单测 → 推送等 CI → 部署容器 → 等启动 → 切流」体感上依然要 <strong>8–11 分钟</strong>。CI 不再是唯一瓶颈，真正的时间被分散吃掉在本地编译、SSH 握手、重复巡检和粗粒度盲等里。</p>
+<p>为了不靠拍脑袋优化，我们直接拉取了近 21 天的 <strong>546 个 AI 编码会话日志</strong>（75 个 Antigravity + 471 个 Codex），按命令类型统计真实耗时，抓出累计 <strong>30,948 秒（约 8.6 小时）</strong> 的五大纯等待黑洞。逐项落地改造并做真机实测后，<strong>本地增量编译从 63–114s 降到 1.72s，生产组快照从 7.88s 降到 0.38s，单次 SSH 从 1.12s 降到 0.098s，部署后等待从 150s 固定盲等改为就绪 2 秒内返回</strong>。</p>
+<p>先放本次全链路审计、四大核心原理与实测结果的交互可视化看板（支持切换 4 个标签页，点击耗时条与状态机节点查看细节）：</p>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>实战可视化看板：</strong>546 会话耗时审计 × 4 大优化原理图解 × 前后实测对比 × 真机排坑</span>
+    <a href="/demos/dev-deploy-loop-10x-optimization/dev-deploy-visualizer.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/dev-deploy-loop-10x-optimization/dev-deploy-visualizer.html" title="从 546 次 AI 编码会话日志抠出 10 倍提速全链路可视化" loading="lazy" style="width:100%;height:clamp(620px,78vh,840px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<hr>
+<h2 id="一、怎么发现的：对-546-个会话日志做耗时审计"><a href="#一、怎么发现的：对-546-个会话日志做耗时审计" class="headerlink" title="一、怎么发现的：对 546 个会话日志做耗时审计"></a>一、怎么发现的：对 546 个会话日志做耗时审计</h2><p>靠日常体感只能记住“某次 CI 很慢”或“某个服务启动慢”，真正高频的小耗时只有拉全量调用记录才能显形。统计近 21 天 546 个会话的终端工具执行时长，整条研发发布链路的等待结构立刻露了出来：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><code class="hljs text">开发与发布全链路（优化前单轮 ~8–11 分钟，21 天累计等待 30,948s）<br>  ├── 1. 本地编译 / 单测 (mvn -pl ... -am test) ...... 9,024s / 144 次（均值 63s，P90 114s）<br>  │      └── 141/143 次跑冷启动单线程 mvn；2 个死文件致 3,486 类每次全量重编<br>  ├── 2. 推送与等 CI / 前端流水线 .................... 8,469s /  41 次（历史均值 207s）<br>  │      └── CI 本体已压到 29s，但轮询仍 10–20s 一查、前端文档要求盲睡 120s<br>  ├── 3. 部署后定时盲等服务启动 (schedule 150s) ...... 5,470s /  55 次（均值 100s）<br>  │      └── 服务本体启动慢（已另开专项）+ 无事件驱动探测，只能定长硬等<br>  ├── 4. 常规 git / ssh 交互 ......................... 4,315s / 669 次（单次握手 ~0.9–1.5s）<br>  │      └── 入口网关、应用节点、构建机、Git 托管每次重走完整 SSH 握手<br>  └── 5. 部署 / 快照 / 切流 / 停备机脚本 ............. 3,670s / 131 次（单次串行 4–16 条 SSH）<br>         └── 生产组快照串行发 7 条 SSH，重复读 docker ps / .env 2 遍、入口 Nginx 3 遍<br></code></pre></td></tr></table></figure>
+
+<p>拆完账发现一个共性：<strong>真正执行业务动作往往只需几秒，约 90% 的时间都在「重复全量编译 3,500 个类」「重复 SSH 握手并连查三遍同一份 Nginx 配置」「按 15–160 秒粗粒度盲等」里空耗。</strong></p>
+<hr>
+<h2 id="二、四个核心优化点的原理与落法"><a href="#二、四个核心优化点的原理与落法" class="headerlink" title="二、四个核心优化点的原理与落法"></a>二、四个核心优化点的原理与落法</h2><h3 id="1-本地编译：删-2-个死文件-安装-mvnd-1-0-6（63–114s-→-1-72s）"><a href="#1-本地编译：删-2-个死文件-安装-mvnd-1-0-6（63–114s-→-1-72s）" class="headerlink" title="1. 本地编译：删 2 个死文件 + 安装 mvnd 1.0.6（63–114s → 1.72s）"></a>1. 本地编译：删 2 个死文件 + 安装 <code>mvnd 1.0.6</code>（<code>63–114s → 1.72s</code>）</h3><p><strong>原流程为什么慢</strong>：在上一篇 CI 排查时，已经定位到主业务模块 <code>biz-core</code>（3,036 个类）和核心服务模块 <code>svc-erp</code>（450 个类）各有一个不产出 <code>.class</code> 的死 <code>.java</code> 文件（一个 0 字节空 VO <code>DeadQueryVo.java</code>，一个 369 行全注释 Controller <code>CommentedPluginController.java</code>）。<code>maven-compiler-plugin</code> 做增量判定时会比对 <code>src/main/java/*.java</code> 与 <code>target/classes/*.class</code>；只要存在不产出字节码的源文件，整个模块就会被永久判为 <code>Changes detected - recompiling the module!</code>，叠加 12 核开发机每次冷启动单线程 <code>mvn</code>，改一行测试也要硬等一分多钟。</p>
+<p><strong>改法与取舍</strong>：</p>
+<ul>
+<li>业务仓库直接 <code>git rm</code> 删掉上述 2 个无引用死文件；</li>
+<li>本机安装官方 Apache <code>mvnd 1.0.6</code>（内置 Maven <code>3.9.16</code>，原生支持 JDK 11，避开需要 JDK 17 + Maven 4 的 <code>2.x</code>），通过包装脚本固定 <code>MVND_HOME</code> 与 <code>JAVA_HOME</code>，确保任何子 Shell 与 IDE 终端都能直接复用常驻 JVM 守护进程。</li>
+</ul>
+<p>实测验证：首次全量编译 <code>biz-core</code> + <code>svc-erp</code> 耗时 <code>62.5s</code>；二次运行 <code>mvnd -pl svc-erp -am test-compile -Dmaven.gitcommitid.skip=true</code>，全部 12 个模块命中 <code>Nothing to compile - all classes are up to date</code>，总耗时 **<code>1.72s</code>**（Maven Wall Clock **<code>1.293s</code>**）。</p>
+<h3 id="2-SSH-复用-快照脚本合并并发（7-88s-→-0-38s）"><a href="#2-SSH-复用-快照脚本合并并发（7-88s-→-0-38s）" class="headerlink" title="2. SSH 复用 + 快照脚本合并并发（7.88s → 0.38s）"></a>2. SSH 复用 + 快照脚本合并并发（<code>7.88s → 0.38s</code>）</h3><p><strong>原流程为什么慢</strong>：</p>
+<ul>
+<li>本机 <code>~/.ssh/config</code> 未对高频云端节点与私有 Git 托管开启连接复用，每条短命令和每次 <code>git push/fetch</code> 都要重新建立 TCP 与 SSH 握手（实测 <code>1.12s</code>）；</li>
+<li>双活服务组快照 <code>snapshot_group</code> 原本按实例循环串行发 SSH：2 个实例各自查一遍 <code>docker ps</code>、读一遍 <code>.env</code>、读一遍入口 Nginx，外层组快照又读第 3 遍 Nginx，共 <strong>7 条串行 SSH</strong>（实测 <code>7.88s</code>）；<code>deploy-service.py dry-run</code> 规划完目标实例后，<code>before</code> 快照又重查一次入口 Nginx，共 <strong>4 条串行 SSH</strong>（实测 <code>4.83s</code>）。</li>
+</ul>
+<p><strong>改法与边界</strong>：</p>
+<ul>
+<li>在 <code>~/.ssh/config</code> 仅对云端节点、构建机与私有 Git 托管域名开启多路复用，不放进全局 <code>Host *</code>，避免干扰带 <code>ProxyJump</code> &#x2F; <code>LocalForward</code> 的现场隧道；ControlPath 使用 <code>%C</code> 定长哈希，规避 macOS Unix Socket 104 字节路径上限：</li>
+</ul>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><code class="hljs sshconfig">Host dev-node.example.com prod-node.example.com ingress-node.example.com build-node.example.com git.example.com<br>    ControlMaster auto<br>    ControlPath ~/.ssh/cm/%C<br>    ControlPersist 10m<br></code></pre></td></tr></table></figure>
+
+<ul>
+<li><code>snapshot.py</code> 把同主机的 <code>docker ps</code> 与 <code>.env</code> 读取合并为一条远端脚本，用独立哨兵标记（<code>__IOT_SNAPSHOT_DOCKER_RC__=</code> &#x2F; <code>__IOT_SNAPSHOT_ENV_RC__=</code>）严格保留两段命令各自退出码语义（防止 <code>docker ps</code> 超时被误当成“无运行容器”）；</li>
+<li><code>snapshot_service</code> 和 <code>snapshot_group</code> 用 <code>ThreadPoolExecutor(max_workers=2)</code> 并发拉取应用节点主机态与入口节点 Nginx 配置，组快照在内存中一次组装所有实例；</li>
+<li><code>deploy-service.py</code> 与 <code>stop-idle-service.py</code> 将目标规划阶段已读出的入口路由直接透传给 <code>before</code> 快照，彻底消除重复读取。</li>
+</ul>
+<p>实测单次复用 SSH 耗时从 <code>1.12s</code> 降至 <strong><code>0.098s</code>（11.4x）</strong>；生产组快照从 <code>7.88s</code> 降至 <strong><code>0.38s</code>（20.7x）</strong>；<code>deploy dry-run</code> 从 <code>4.83s</code> 降至 <strong><code>0.58s</code>（8.3x）</strong>。</p>
+<h3 id="3-CI-Flow-轮询：原生-HTTP-Keep-Alive-自适应短轮询"><a href="#3-CI-Flow-轮询：原生-HTTP-Keep-Alive-自适应短轮询" class="headerlink" title="3. CI &#x2F; Flow 轮询：原生 HTTP Keep-Alive + 自适应短轮询"></a>3. CI &#x2F; Flow 轮询：原生 HTTP Keep-Alive + 自适应短轮询</h3><p><strong>原流程为什么慢</strong>：CI 提速到 29 秒后，<code>query-build-status.py</code> 仍每次拉起一个 <code>curl</code> 子进程且固定 10–15 秒查一次；前端 Flow 脚本固定 20 秒查一次且操作文档还要求触发 Webhook 后先盲睡 120 秒。此外审计代码时顺带发现：<code>wait-and-deploy.py</code> 的 <code>extract_build_image</code> 只读了扁平的 <code>facts.image</code>，根本没读 <code>query-build-status.py</code> 真实输出的 <code>facts.latest.image</code>，导致串联编排在真机场景下必然拿空镜像。</p>
+<p><strong>改法</strong>：</p>
+<ul>
+<li>修复 <code>wait-and-deploy.py</code> 的 <code>facts.latest.image</code>、<code>facts.plan.service</code> 与 <code>afterSnapshot</code> 提取逻辑，补齐真实嵌套结构回归测试；</li>
+<li><code>query-build-status.py</code> 改用原生 <code>http.client.HTTPConnection</code> &#x2F; <code>HTTPSConnection</code> 实现无代理直连的 <code>_KeepAliveHttpClient</code>（<code>wait</code> 循环内复用 TCP 长连接，遇到对端断开空闲连接时透明重连一次），轮询步长默认切为 <strong><code>2s → 2s → 2s → 3s → 3s → 5s</code></strong> 自适应短轮询（调用方显式传 <code>--poll-interval-seconds</code> 时仍严格沿用）；</li>
+<li><code>query-flow-run.py</code> 轮询改为 **<code>3s → 3s → 3s → 5s</code>**，并删掉文档里“先等满 120 秒”的过时要求（脚本原本就原生容忍初期 <code>NOT_FOUND</code>）。</li>
+</ul>
+<h3 id="4-部署后等待：新增-wait-service-ready-py-替代-150s-定时盲等"><a href="#4-部署后等待：新增-wait-service-ready-py-替代-150s-定时盲等" class="headerlink" title="4. 部署后等待：新增 wait-service-ready.py 替代 150s 定时盲等"></a>4. 部署后等待：新增 <code>wait-service-ready.py</code> 替代 150s 定时盲等</h3><p><strong>原流程为什么慢</strong>：容器执行 <code>update.sh</code> 重建后，之前习惯在会话里挂一个 150–160 秒的固定定时器。服务提前就绪时要白等几十秒，容器崩溃或镜像发错也要等到定时器响才发现。</p>
+<p><strong>核心机制</strong>：新增 <code>wait-service-ready.py</code>，每 2 秒通过复用 SSH 发一条综合探测命令（单跳 ~80ms），同时校验四重信号，缺一不放行：</p>
+<ol>
+<li><strong>容器运行态与精确启动时间</strong>：<code>docker ps -a</code> + <code>docker inspect</code> 取 <code>Running</code>、<code>Status</code>、<code>StartedAt</code>、<code>RestartCount</code>；容器 <code>exited/dead</code> 立即快失败。</li>
+<li><strong><code>GitVersionInfo.log</code> 新鲜度与 SHA 校验</strong>：该文件由 Spring <code>ApplicationReadyEvent</code> 落盘，脚本校验文件 <code>mtime &gt;= StartedAt - 5s</code>，彻底杜绝挂载卷上旧容器残留日志造成误放行；若传入 <code>--expected-sha</code>，本次启动落盘后命中不同 SHA 直接快失败。</li>
+<li><strong>Spring 启动 &#x2F; 失败日志</strong>：基于 <code>docker logs --since &quot;$started_at&quot;</code> 捕获 <code>Started .* in .* seconds</code>，一旦出现 <code>APPLICATION FAILED TO START</code> 或 <code>Application run failed</code> 立即终止等待并抛出错误行。</li>
+<li><strong>入口服务本机健康检查</strong>：有配置端口与 <code>healthcheckPath</code> 的服务，直接在远端探测 <code>http://127.0.0.1:&lt;port&gt;&lt;path&gt;</code> 返回 HTTP 200。</li>
+</ol>
+<hr>
+<h2 id="三、实测成果总账"><a href="#三、实测成果总账" class="headerlink" title="三、实测成果总账"></a>三、实测成果总账</h2><table>
+<thead>
+<tr>
+<th>优化项</th>
+<th>改造位置</th>
+<th align="right">优化前实测</th>
+<th align="right">优化后实测</th>
+<th align="right">提速倍数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>本地增量编译（<code>biz-core</code> + <code>svc-erp</code>）</td>
+<td>删 2 死文件 + <code>mvnd 1.0.6</code></td>
+<td align="right">63–114s</td>
+<td align="right"><strong>1.72s</strong>（Wall <code>1.29s</code>）</td>
+<td align="right"><strong>35–65x</strong></td>
+</tr>
+<tr>
+<td>生产服务组快照（<code>snapshot prod erp</code>）</td>
+<td><code>snapshot.py</code> 合并 + 2 并发 SSH</td>
+<td align="right">7.88s（7 SSH）</td>
+<td align="right"><strong>0.38s</strong>（2 SSH）</td>
+<td align="right"><strong>20.7x</strong></td>
+</tr>
+<tr>
+<td>单次云端 SSH 命令（<code>dev-node</code>）</td>
+<td><code>~/.ssh/config</code> <code>ControlPersist</code></td>
+<td align="right">1.12s（冷握手）</td>
+<td align="right"><strong>0.098s</strong>（复用）</td>
+<td align="right"><strong>11.4x</strong></td>
+</tr>
+<tr>
+<td>生产部署预检（<code>deploy dry-run</code>）</td>
+<td><code>deploy-service.py</code> 路由透传</td>
+<td align="right">4.83s（4 SSH）</td>
+<td align="right"><strong>0.58s</strong>（2 SSH）</td>
+<td align="right"><strong>8.3x</strong></td>
+</tr>
+<tr>
+<td>CI 状态查询与轮询</td>
+<td><code>query-build-status.py</code> keep-alive</td>
+<td align="right">10–20s 轮询 + <code>curl</code></td>
+<td align="right"><strong>0.30s&#x2F;次</strong> + <code>2s→5s</code></td>
+<td align="right"><strong>5x+</strong></td>
+</tr>
+<tr>
+<td>部署后就绪等待</td>
+<td><code>wait-service-ready.py</code> 四信号联检</td>
+<td align="right">150s 固定盲等</td>
+<td align="right"><strong>0.60s 返回 &#x2F; 0.54s 快失败</strong></td>
+<td align="right">零超等</td>
+</tr>
+</tbody></table>
+<p>回归验证：</p>
+<ul>
+<li>部署脚本 <code>pytest</code> 回归套件从 86 个扩充至 <strong>94 个用例，全部通过（12.69s）</strong>；</li>
+<li>业务仓库删 2 死文件后，架构守卫 <code>RepoConventionGuardTest</code> <strong>9&#x2F;9 通过</strong>（<code>biz-core</code> 编译阶段仅耗时 <code>0.497s</code>）。</li>
+</ul>
+<hr>
+<h2 id="四、落地时踩到的-4-个真实边界坑"><a href="#四、落地时踩到的-4-个真实边界坑" class="headerlink" title="四、落地时踩到的 4 个真实边界坑"></a>四、落地时踩到的 4 个真实边界坑</h2><ol>
+<li><strong>假测试掩盖真 Bug（<code>facts.latest.image</code>）</strong>：<code>wait-and-deploy.py</code> 旧单测把上游输出 mock 成了扁平的 <code>facts.image</code>，导致 <code>facts.latest.image</code> 层级遗漏一直未被发现。改完后补了严格匹配上游真实 JSON 结构的回归用例。</li>
+<li><strong><code>HTTPResponse.read()</code> 吞掉慢滴流超时</strong>：用 <code>http.client</code> 替换 <code>curl</code> 后，原有的“服务端每 0.1 秒吐 1 字节、总超时 0.25 秒”回归测试直接失败（跑满 3.2 秒）。原因是 <code>resp.read(4096)</code> 走 <code>BufferedReader.read</code>，只要单字节间隔小于 socket timeout 就会持续循环拼包，外层截止时间判断进不去。改为 <code>resp.read1(4096)</code> 后每个 TCP 分片立即返回核对剩余预算，0.25 秒准点拦截。</li>
+<li><strong><code>docker ps</code> 输出格式导致正则锚点失配</strong>：<code>wait-service-ready.py</code> 单测全绿，但首次真机冒烟报 <code>CONTAINER_MISSING</code>。因为 <code>docker ps --format &#39;&#123;&#123;.ID&#125;&#125;|&#123;&#123;.Names&#125;&#125;&#39;</code> 每行以容器 ID 开头，正则错写了行首锚点 <code>^java2-...</code>，改为锚定分隔符 <code>\|java2-&lt;service&gt;([-_][0-9]+)?$</code> 后恢复正常。</li>
+<li><strong><code>GitVersionInfo.log</code> 末尾无换行符粘连分段标记</strong>：真机冒烟虽返回了 <code>READY</code>，但 <code>gitVersion</code> 里带出 <code>parseError: invalid version json</code>——因为该日志文件末尾没有 <code>\n</code>，下一条 <code>echo &#39;__SEC_LOG_CHECK__&#39;</code> 直接贴在了 JSON 的 <code>&#125;</code> 后面。在 <code>cat</code> 后补一行 <code>echo &#39;&#39;</code> 即彻底解决。另外安装 <code>mvnd</code> 时，先建了软链又用重定向 <code>&gt;</code> 写包装脚本，穿透覆盖了原二进制造成自调用死循环，删除软链重装后恢复。</li>
+</ol>
+<hr>
+<h2 id="五、代价、边界与遗留项"><a href="#五、代价、边界与遗留项" class="headerlink" title="五、代价、边界与遗留项"></a>五、代价、边界与遗留项</h2><ol>
+<li><strong>空闲备机停机超时暂未缩短</strong>：审计中发现停机脚本对已切走流量的备机默认等待 <code>docker stop</code> 10 秒优雅退出（合计 ~20s），本次出于保守未改 <code>-t 3</code>，仍保留默认优雅停机窗口。</li>
+<li><strong>全仓还有 4 个漏网死文件</strong>：扫描脚本在 <code>svc-admin</code> 下又扫出 3 个无产出 <code>.java</code> 文件（1 个 0 字节空文件 + 2 个全注释配置类），在 <code>svc-job</code> 下扫出 1 个全注释配置类。当前在 <code>svc-admin</code> 单跑守卫测试时仍会触发 226 个类重编（<code>mvnd</code> 耗时 <code>8.66s</code>），后续一并清理后可进一步压缩到 ~2.5 秒。</li>
+<li><strong>服务本体启动耗时未在此轮解决</strong>：<code>wait-service-ready.py</code> 消除的是“多等”和“报错晚发现”，但某核心服务自身仍需 148–167 秒才吐出 <code>Started Application</code>，这部分已拆出独立 worktree 专项排查 Spring 启动热点。</li>
+</ol>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/AI/" class="category-chain-item">AI</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/" class="print-no-link">#AI工作日志</a>
+      
+        <a href="/tags/CI-CD/" class="print-no-link">#CI/CD</a>
+      
+        <a href="/tags/SSH/" class="print-no-link">#SSH</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/Maven/" class="print-no-link">#Maven</a>
+      
+        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD/" class="print-no-link">#工程效能</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录</div>
+      <div>https://willfordzhan.github.io/2026/12/07/dev-deploy-loop-10x-optimization/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>詹文杰</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/07/java-monorepo-ci-216s-to-29s-optimization/" title="多模块 Java CI 构建从 216 秒压到 29 秒：逐秒取证、两个死文件与 Docker 29 竞态踩坑复盘">
+                        <span class="hidden-mobile">多模块 Java CI 构建从 216 秒压到 29 秒：逐秒取证、两个死文件与 Docker 29 竞态踩坑复盘</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+    <div class="statistics">
+  
+  
+
+  
+    
+      <span id="busuanzi_container_site_pv" style="display: none">
+        总访问量 
+        <span id="busuanzi_value_site_pv"></span>
+         次
+      </span>
+    
+    
+      <span id="busuanzi_container_site_uv" style="display: none">
+        总访客数 
+        <span id="busuanzi_value_site_uv"></span>
+         人
+      </span>
+    
+    
+
+  
+
+</div>
+
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>

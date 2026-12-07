@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>从 546 次 AI 编码会话日志抠出 10 倍提速：全链路审计、原理与实测看板</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --muted: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --sub: #475569;
+    --dim: #64748b;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --cyan: #0891b2;
+    --cyan-soft: #ecfeff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    line-height: 1.55;
+    font-size: 13px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--card); color: var(--sub); border: 1px solid var(--border);
+  }
+  .pill.green { background: var(--green-soft); color: var(--green); border-color: #a7f3d0; }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); border-color: #bfdbfe; }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+  .pill.purple { background: var(--purple-soft); color: var(--purple); border-color: #ddd6fe; }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .tab-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--sub);
+    padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .tab-btn.active { background: var(--blue); color: #ffffff; border-color: var(--blue); }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card-title {
+    font-size: 14px; font-weight: 700; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 760px) {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .kpi {
+    background: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .kpi-label { font-size: 11px; color: var(--dim); font-weight: 600; }
+  .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11px; color: var(--sub); margin-top: 2px; }
+  .green-text { color: var(--green); }
+  .red-text { color: var(--red); }
+  .blue-text { color: var(--blue); }
+  .amber-text { color: var(--amber); }
+  .purple-text { color: var(--purple); }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.5px; background: var(--muted); padding: 1px 5px; border-radius: 4px; color: var(--text);
+  }
+
+  /* Audit clickable bars */
+  .audit-list { display: flex; flex-direction: column; gap: 8px; }
+  .audit-row {
+    display: grid; grid-template-columns: 185px 1fr 105px; align-items: center; gap: 10px;
+    padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .audit-row:hover { border-color: var(--blue); }
+  .audit-row.active { border-color: var(--blue); background: var(--blue-soft); }
+  @media (max-width: 640px) { .audit-row { grid-template-columns: 1fr; gap: 5px; } }
+  .audit-name { font-weight: 700; font-size: 12.5px; }
+  .audit-meta { font-size: 11px; color: var(--dim); display: block; font-weight: 400; }
+  .bar-track {
+    height: 22px; background: var(--muted); border-radius: 6px; overflow: hidden;
+    border: 1px solid var(--border); position: relative;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 4px; display: flex; align-items: center; padding: 0 8px;
+    font-size: 11px; font-weight: 700; color: #fff; white-space: nowrap; transition: width 0.25s ease;
+  }
+  .audit-sec { text-align: right; font-weight: 800; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .detail-box {
+    margin-top: 10px; padding: 12px 14px; border-radius: 8px;
+    background: var(--muted); border: 1px solid var(--border);
+  }
+  .detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+  @media (max-width: 720px) { .detail-grid { grid-template-columns: 1fr; } }
+  .detail-cell {
+    background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; font-size: 12px;
+  }
+  .detail-cell h4 { font-size: 11px; color: var(--dim); text-transform: uppercase; margin-bottom: 4px; letter-spacing: 0.03em; }
+
+  /* Sub chips */
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--muted); color: var(--sub);
+    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .chip:hover { border-color: var(--blue); color: var(--blue); }
+  .chip.active { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); }
+
+  /* Principle stage */
+  .svg-stage {
+    width: 100%; overflow-x: auto; background: #fbfdff; border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px;
+  }
+  .svg-stage svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  .note-banner {
+    margin-top: 10px; padding: 9px 12px; border-radius: 8px; font-size: 12px;
+    background: var(--green-soft); border: 1px solid #a7f3d0; color: #065f46;
+  }
+  .note-banner.amber {
+    background: var(--amber-soft); border-color: #fde68a; color: #92400e;
+  }
+
+  /* Before/After benchmark cards */
+  .bench-list { display: flex; flex-direction: column; gap: 10px; }
+  .bench-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--card);
+  }
+  .bench-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 7px;
+  }
+  .bench-title { font-weight: 700; font-size: 13px; }
+  .speedup {
+    font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+    background: var(--green-soft); color: var(--green); border: 1px solid #a7f3d0;
+    font-variant-numeric: tabular-nums;
+  }
+  .dual-bar { display: flex; flex-direction: column; gap: 5px; }
+  .dual-row { display: grid; grid-template-columns: 76px 1fr 78px; align-items: center; gap: 8px; font-size: 11.5px; }
+  .dual-tag { color: var(--dim); font-weight: 600; }
+  .dual-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* Pitfall cards */
+  .pitfall-card {
+    border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; background: var(--card);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .pitfall-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pitfall-title { font-weight: 700; font-size: 13px; }
+  .tag-red { font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; background: var(--red-soft); color: var(--red); }
+  .tag-amber { font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; background: var(--amber-soft); color: var(--amber); }
+  .tag-blue { font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; background: var(--blue-soft); color: var(--blue); }
+  .pitfall-kv { font-size: 12px; color: var(--sub); }
+  .pitfall-kv strong { color: var(--text); }
+
+  /* State machine interactive buttons */
+  .sm-controls { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .sm-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--sub);
+    padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .sm-btn.active { background: var(--purple-soft); color: var(--purple); border-color: var(--purple); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <div class="title">开发与发布全链路 10 倍提速可视化看板</div>
+      <div class="subtitle">基于近 21 天 546 个 AI 编码会话日志审计 · 发现瓶颈 → 原理拆解 → 真机实测对比 → 排坑边界</div>
+    </div>
+    <div class="badge-row">
+      <span class="pill blue">546 会话样本</span>
+      <span class="pill green">增量编译 1.72s</span>
+      <span class="pill green">快照 7.88s → 0.38s</span>
+      <span class="pill purple">94 pytest 全绿</span>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="audit">1. 怎么发现的（546 会话审计）</button>
+    <button class="tab-btn" data-tab="principles">2. 核心优化原理图解</button>
+    <button class="tab-btn" data-tab="results">3. 实测成果对比</button>
+    <button class="tab-btn" data-tab="pitfalls">4. 真机排坑与边界</button>
+  </div>
+
+  <!-- TAB 1: AUDIT -->
+  <section class="panel active" id="tab-audit">
+    <div class="grid-4">
+      <div class="kpi">
+        <div class="kpi-label">审计会话总量（21 天）</div>
+        <div class="kpi-val blue-text">546</div>
+        <div class="kpi-sub">75 Antigravity + 471 Codex</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">五大环节累计纯等待</div>
+        <div class="kpi-val red-text">30,948s</div>
+        <div class="kpi-sub">约 8.6 小时机械空等</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">单轮改代码→发布等待</div>
+        <div class="kpi-val amber-text">8–11 min</div>
+        <div class="kpi-sub">90% 耗在重编 / 握手 / 盲等</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">本次落地提速区间</div>
+        <div class="kpi-val green-text">8x – 65x</div>
+        <div class="kpi-sub">实测零猜测，全部回归覆盖</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>五大耗时黑洞分布（点击任意行查看现场证据与根因）</span>
+        <span style="font-size:11.5px;color:var(--dim);font-weight:500;">按累计等待秒数排序</span>
+      </div>
+      <div class="audit-list" id="auditList"></div>
+      <div class="detail-box" id="auditDetail"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>端到端链路改造总览：从「串行盲等」到「复用并发 + 事件驱动」</span></div>
+      <div class="svg-stage">
+        <svg viewBox="0 0 960 220" width="960" height="220" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+            </marker>
+            <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+            </marker>
+          </defs>
+          <!-- Row 1: Before -->
+          <text x="12" y="24" font-size="12" font-weight="700" fill="#dc2626">优化前（串行 + 全量重编 + 粗粒度盲等）</text>
+          <rect x="12" y="34" width="170" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="97" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">1. 本地 mvn 单测</text>
+          <text x="97" y="73" text-anchor="middle" font-size="11" fill="#b91c1c">死文件全量重编 63–114s</text>
+
+          <line x1="182" y1="60" x2="206" y2="60" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="208" y="34" width="170" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="293" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">2. 推送 + 等 CI / Flow</text>
+          <text x="293" y="73" text-anchor="middle" font-size="11" fill="#b91c1c">10–20s 轮询 / 盲睡 120s</text>
+
+          <line x1="378" y1="60" x2="402" y2="60" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="404" y="34" width="170" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="489" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">3. 快照 &amp; 部署脚本</text>
+          <text x="489" y="73" text-anchor="middle" font-size="11" fill="#b91c1c">7–10 条串行 SSH (8–10s)</text>
+
+          <line x1="574" y1="60" x2="598" y2="60" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="600" y="34" width="175" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="687" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">4. 定时盲等服务启动</text>
+          <text x="687" y="73" text-anchor="middle" font-size="11" fill="#b91c1c">schedule 150s 常超等</text>
+
+          <line x1="775" y1="60" x2="799" y2="60" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arrRed)"/>
+
+          <rect x="801" y="34" width="146" height="52" rx="8" fill="#fee2e2" stroke="#ef4444"/>
+          <text x="874" y="55" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">5. 切流 / 停备机</text>
+          <text x="874" y="73" text-anchor="middle" font-size="11" fill="#b91c1c">重复握手与查 Nginx</text>
+
+          <!-- Divider -->
+          <line x1="12" y1="108" x2="948" y2="108" stroke="#e2e8f0" stroke-dasharray="5 5"/>
+
+          <!-- Row 2: After -->
+          <text x="12" y="132" font-size="12" font-weight="700" fill="#059669">优化后（增量常驻 + 长连接并发 + 事件驱动秒返回）</text>
+          <rect x="12" y="142" width="170" height="56" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="97" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">1. mvnd 1.0.6 + 删死文件</text>
+          <text x="97" y="182" text-anchor="middle" font-size="11" fill="#047857">增量编译 1.72s (35–65x)</text>
+
+          <line x1="182" y1="170" x2="206" y2="170" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+
+          <rect x="208" y="142" width="170" height="56" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="293" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">2. 原生 Keep-Alive 短轮询</text>
+          <text x="293" y="182" text-anchor="middle" font-size="11" fill="#047857">2s→5s 自适应 · 单查 0.30s</text>
+
+          <line x1="378" y1="170" x2="402" y2="170" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+
+          <rect x="404" y="142" width="170" height="56" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="489" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">3. 复用通道 + 并发快照</text>
+          <text x="489" y="182" text-anchor="middle" font-size="11" fill="#047857">2 SSH 并发 0.38s (20.7x)</text>
+
+          <line x1="574" y1="170" x2="598" y2="170" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+
+          <rect x="600" y="142" width="175" height="56" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="687" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">4. wait-service-ready</text>
+          <text x="687" y="182" text-anchor="middle" font-size="11" fill="#047857">四信号联检 · 就绪 &le;2s 返回</text>
+
+          <line x1="775" y1="170" x2="799" y2="170" stroke="#059669" stroke-width="1.8" marker-end="url(#arrGreen)"/>
+
+          <rect x="801" y="142" width="146" height="56" rx="8" fill="#d1fae5" stroke="#10b981"/>
+          <text x="874" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">5. 复用切流 / 停备机</text>
+          <text x="874" y="182" text-anchor="middle" font-size="11" fill="#047857">0.098s/跳 · 路由零重读</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: PRINCIPLES -->
+  <section class="panel" id="tab-principles">
+    <div class="card">
+      <div class="card-title">
+        <span>四大核心优化机制交互图解</span>
+        <span style="font-size:11.5px;color:var(--dim);font-weight:500;">点击上方标签切换机制视图</span>
+      </div>
+      <div class="chip-row" id="principleChips">
+        <button class="chip active" data-p="mvn">① Maven 增量编译失效与 mvnd</button>
+        <button class="chip" data-p="ssh">② SSH ControlPersist + 并发快照</button>
+        <button class="chip" data-p="http">③ 原生 HTTP Keep-Alive 与自适应轮询</button>
+        <button class="chip" data-p="ready">④ 事件驱动四信号就绪状态机</button>
+      </div>
+      <div id="principleStage"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: RESULTS -->
+  <section class="panel" id="tab-results">
+    <div class="card">
+      <div class="card-title">
+        <span>优化前后实测对比（全部来自真实命令计时）</span>
+        <span class="pill green">94 / 94 pytest 全通过</span>
+      </div>
+      <div class="bench-list" id="benchList"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>顺带扫描出的下一批增量编译收益点</span></div>
+      <div class="note-banner amber">
+        全仓静态扫描还额外定位到 <code>svc-admin</code> 下 3 个同类型无产出 <code>.java</code> 文件（1 个 0 字节空文件 + 2 个全注释配置类）和 <code>svc-job</code> 下 1 个全注释配置类。当前在 <code>svc-admin</code> 执行单测时仍会触发 226 个类重编（<code>mvnd</code> 耗时 8.66s），清理后预期可再压至 ~2.5s。
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: PITFALLS -->
+  <section class="panel" id="tab-pitfalls">
+    <div class="grid-2">
+      <div class="pitfall-card">
+        <div class="pitfall-head">
+          <div class="pitfall-title">坑 1：编排脚本字段层级错位（隐性死 Bug）</div>
+          <span class="tag-red">逻辑 Bug</span>
+        </div>
+        <div class="pitfall-kv"><strong>现象：</strong><code>wait-and-deploy.py</code> 的单元测试全绿，但真实串联 <code>query-build-status.py</code> 时永远拿不到镜像名。</div>
+        <div class="pitfall-kv"><strong>根因：</strong>真实输出把镜像放在 <code>facts.latest.image</code>，而旧测试 mock 成扁平的 <code>facts.image</code>，代码根本没读 <code>facts.latest</code>。</div>
+        <div class="pitfall-kv"><strong>改法：</strong>优先解析 <code>facts.latest</code> 与 <code>deploy</code> 的 <code>facts.plan.service</code>，补齐真实嵌套结构回归测试。</div>
+      </div>
+
+      <div class="pitfall-card">
+        <div class="pitfall-head">
+          <div class="pitfall-title">坑 2：<code>resp.read()</code> 吞掉慢滴流总超时</div>
+          <span class="tag-red">网络边界</span>
+        </div>
+        <div class="pitfall-kv"><strong>现象：</strong>用 <code>http.client</code> 替换 <code>curl</code> 后，慢滴流回归测试（每 0.1s 发 1 字节，预算 0.25s）跑满 3.2s 失败。</div>
+        <div class="pitfall-kv"><strong>根因：</strong><code>HTTPResponse.read(4096)</code> 底层走 <code>BufferedReader.read</code>，只要单包间隔小于 socket timeout 就会一直循环拼满 4096B，导致外层总截止时间检查进不去。</div>
+        <div class="pitfall-kv"><strong>改法：</strong>改为 <code>resp.read1(4096)</code>，每个 TCP 分片立即返回并核对剩余总预算，0.25s 准点截断。</div>
+      </div>
+
+      <div class="pitfall-card">
+        <div class="pitfall-head">
+          <div class="pitfall-title">坑 3：<code>docker ps</code> 正则锚点误判容器不存在</div>
+          <span class="tag-amber">真机冒烟拦截</span>
+        </div>
+        <div class="pitfall-kv"><strong>现象：</strong><code>wait-service-ready.py</code> 单测全过，但首轮连测试节点冒烟报 <code>CONTAINER_MISSING</code>。</div>
+        <div class="pitfall-kv"><strong>根因：</strong>远端 <code>docker ps --format '{{.ID}}|{{.Names}}'</code> 输出以容器 ID 开头，而 <code>grep -E '^java2-...'</code> 错误锚定了行首。</div>
+        <div class="pitfall-kv"><strong>改法：</strong>改为锚定分隔符 <code>\|java2-&lt;service&gt;([-_][0-9]+)?$</code>，同时防止同名短前缀误匹配。</div>
+      </div>
+
+      <div class="pitfall-card">
+        <div class="pitfall-head">
+          <div class="pitfall-title">坑 4：<code>GitVersionInfo.log</code> 无尾换行致 JSON 粘连</div>
+          <span class="tag-blue">输出解析</span>
+        </div>
+        <div class="pitfall-kv"><strong>现象：</strong>真机冒烟返回 <code>READY</code>，但 <code>gitVersion</code> 字段带出 <code>parseError: invalid version json</code>。</div>
+        <div class="pitfall-kv"><strong>根因：</strong>服务写入 <code>GitVersionInfo.log</code> 末尾没有 <code>\n</code>，导致下一行分段标记 <code>__SEC_LOG_CHECK__</code> 直接贴在 JSON <code>}</code> 后。</div>
+        <div class="pitfall-kv"><strong>改法：</strong><code>cat GitVersionInfo.log</code> 后强制补 <code>echo ''</code>；同时顺手修正安装 <code>mvnd</code> 时重定向穿透软链造成的自调用循环。</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const AUDIT_DATA = [
+  {
+    name: "1. 本地编译 / 单测 (mvn)",
+    meta: "144 次 · 平均 63s · P90 114s",
+    sec: 9024,
+    color: "#2563eb",
+    evidence: "141/143 次都在 12 核开发机跑单线程冷 JVM mvn；业务库（3,036 类）和服务模块（450 类）每次无改动也触发全量重编。",
+    cause: "2 个不产出 .class 的死 .java 文件破坏 maven-compiler-plugin 增量判定，叠加冷启动 JVM 与 -am 附带重跑上游测试。",
+    fix: "删除 2 个死文件 + 安装 mvnd 1.0.6（常驻 JVM 守护进程），二次增量编译从 63–114s 压至 1.72s。"
+  },
+  {
+    name: "2. 推送与等 CI / 前端 Flow",
+    meta: "41 次 · 历史平均 207s",
+    sec: 8469,
+    color: "#7c3aed",
+    evidence: "CI 构建本体已由 216s 压到 29s，但轮询脚本仍 10–20s 查一次、每次拉起 curl 进程，前端文档还要求先盲睡 120s。",
+    cause: "轮询节奏未随构建提速收敛；同时 wait-and-deploy.py 提取 facts.latest.image 存在层级 Bug 导致编排链不可用。",
+    fix: "改用原生 http.client keep-alive + 2s→5s / 3s→5s 自适应短轮询，移除 120s 盲等并修复字段提取 Bug。"
+  },
+  {
+    name: "3. 部署后盲等服务启动",
+    meta: "55 次 · 平均 100s（定长 150–160s）",
+    sec: 5470,
+    color: "#d97706",
+    evidence: "每次容器更新后用固定 150–160s 定时器挂起，服务提前启动要白等，启动异常也要等到定时结束才发现。",
+    cause: "缺少事件驱动的就绪检测脚本，只能靠人工经验定长盲等（同时服务本体启动慢已拆分专项排查）。",
+    fix: "新增 wait-service-ready.py：容器状态 + 新落盘 GitVersionInfo + Spring 日志 + 本机 healthcheck 四信号联检，就绪 <=2s 返回。"
+  },
+  {
+    name: "4. 常规 git / ssh 握手",
+    meta: "669 次 · 单次握手 0.9–1.5s",
+    sec: 4315,
+    color: "#0891b2",
+    evidence: "连接入口网关、测试/生产节点、构建机及私有 Git 托管时，每条短命令和 git push/fetch 都要重新走完整 TCP+SSH 握手。",
+    cause: "本机 ~/.ssh/config 未对高频云端与 Git 域名开启连接多路复用。",
+    fix: "定向开启 ControlMaster auto + ControlPersist 10m（避开本地隧道别名），复用单跳耗时降至 0.098s。"
+  },
+  {
+    name: "5. 部署 / 快照 / 切流脚本",
+    meta: "131 次 · 单次串行 4–16 条 SSH",
+    sec: 3670,
+    color: "#059669",
+    evidence: "生产组快照（2 实例）要串行发 7 条 SSH：docker ps 跑 2 遍、.env 读 2 遍、入口 Nginx 读 3 遍，单次耗时 7.88s。",
+    cause: "按实例循环调用独立 SSH 子函数，未合并同主机命令，也未跨主机并发或复用意图规划阶段已读出的路由。",
+    fix: "单次 SSH 合并 docker ps + .env，并与入口节点 2 线程并发；deploy/stop 透传已读路由，快照降至 0.38s。"
+  }
+];
+
+const BENCH_DATA = [
+  { title: "本地增量编译（biz-core 3,036 类 + svc-erp 450 类）", before: 88, beforeTxt: "63–114s", after: 1.72, afterTxt: "1.72s (Wall 1.29s)", speedup: "35–65x", note: "删 2 死文件 + mvnd 1.0.6 命中 Nothing to compile" },
+  { title: "生产服务组状态快照（snapshot prod erp）", before: 7.88, beforeTxt: "7.88s (7 SSH)", after: 0.38, afterTxt: "0.38s (2 SSH 并发)", speedup: "20.7x", note: "合并 docker ps + .env 并与入口节点并发 + ControlPersist" },
+  { title: "单次云端 SSH 命令执行（dev-node）", before: 1.12, beforeTxt: "1.12s (冷握手)", after: 0.098, afterTxt: "0.098s (复用通道)", speedup: "11.4x", note: "ControlMaster auto + ControlPath ~/.ssh/cm/%C" },
+  { title: "生产部署预检（deploy dry-run prod erp）", before: 4.83, beforeTxt: "4.83s (4 SSH)", after: 0.58, afterTxt: "0.58s (2 SSH)", speedup: "8.3x", note: "透传规划阶段已读出的入口路由，消除重复 cat nginx" },
+  { title: "部署后就绪确认（wait-service-ready vs schedule 盲等）", before: 150, beforeTxt: "150s 固定盲等", after: 2.0, afterTxt: "就绪 <=2s（实测 0.60s）", speedup: "零超等", note: "错 SHA 0.54s 快失败；就绪态秒返回完整容器/Git/健康事实" },
+  { title: "CI 构建状态查询（query-build-status + 自适应轮询）", before: 15, beforeTxt: "10–20s 轮询 + curl", after: 0.30, afterTxt: "单查 0.30s · 2s→5s 轮询", speedup: "5x+", note: "原生 http.client keep-alive；前端 Flow 取消 120s 盲睡" }
+];
+
+// Tab switching
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+// Render Audit
+const auditList = document.getElementById('auditList');
+const auditDetail = document.getElementById('auditDetail');
+const maxSec = Math.max(...AUDIT_DATA.map(d => d.sec));
+
+function selectAudit(idx) {
+  const item = AUDIT_DATA[idx];
+  auditList.querySelectorAll('.audit-row').forEach((el, i) => el.classList.toggle('active', i === idx));
+  auditDetail.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong style="font-size:13px;">${item.name}</strong>
+      <span class="pill blue">累计 ${item.sec.toLocaleString()}s（占五大黑洞 ${(item.sec / 30948 * 100).toFixed(1)}%）</span>
+    </div>
+    <div class="detail-grid">
+      <div class="detail-cell"><h4>日志证据</h4>${item.evidence}</div>
+      <div class="detail-cell"><h4>根因定位</h4>${item.cause}</div>
+      <div class="detail-cell"><h4>落地改法</h4>${item.fix}</div>
+    </div>
+  `;
+}
+
+AUDIT_DATA.forEach((d, idx) => {
+  const row = document.createElement('div');
+  row.className = 'audit-row';
+  const pct = Math.max(12, Math.round(d.sec / maxSec * 100));
+  row.innerHTML = `
+    <div><div class="audit-name">${d.name}</div><span class="audit-meta">${d.meta}</span></div>
+    <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${d.color};">${(d.sec / 30948 * 100).toFixed(1)}%</div></div>
+    <div class="audit-sec">${d.sec.toLocaleString()} s</div>
+  `;
+  row.addEventListener('click', () => selectAudit(idx));
+  auditList.appendChild(row);
+});
+selectAudit(0);
+
+// Render Principles
+const principleStage = document.getElementById('principleStage');
+let readyStateScenario = 'ready';
+
+function renderPrinciple(key) {
+  if (key === 'mvn') {
+    principleStage.innerHTML = `
+      <div class="svg-stage">
+        <svg viewBox="0 0 920 250" width="920" height="250" xmlns="http://www.w3.org/2000/svg">
+          <text x="16" y="24" font-size="13" font-weight="700" fill="#0f172a">为什么 1 个空 .java 文件会让 3,036 个类每次全部重编？</text>
+          <!-- Before -->
+          <rect x="16" y="38" width="424" height="196" rx="10" fill="#fef2f2" stroke="#fca5a5"/>
+          <text x="32" y="60" font-size="12" font-weight="700" fill="#991b1b">优化前：增量判定永久失效</text>
+          <rect x="32" y="74" width="168" height="48" rx="6" fill="#fff" stroke="#f87171"/>
+          <text x="116" y="94" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">src/main/java/*.java</text>
+          <text x="116" y="111" text-anchor="middle" font-size="10.5" fill="#dc2626">含 0B 空文件 / 全注释文件</text>
+          <text x="220" y="102" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">≠</text>
+          <rect x="240" y="74" width="184" height="48" rx="6" fill="#fff" stroke="#f87171"/>
+          <text x="332" y="94" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">target/classes/*.class</text>
+          <text x="332" y="111" text-anchor="middle" font-size="10.5" fill="#dc2626">无对应 .class 产物</text>
+          <rect x="32" y="138" width="392" height="80" rx="6" fill="#fee2e2" stroke="#ef4444"/>
+          <text x="46" y="160" font-size="11.5" font-weight="700" fill="#991b1b">maven-compiler-plugin 判定：Changes detected!</text>
+          <text x="46" y="180" font-size="11" fill="#7f1d1d">• 每次冷启动 JVM + 单线程 javac + Lombok 全量重编 3,036 + 450 类</text>
+          <text x="46" y="200" font-size="11" fill="#7f1d1d">• 即使只改 1 行单测，也要硬等 63–114 秒</text>
+
+          <!-- After -->
+          <rect x="466" y="38" width="438" height="196" rx="10" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="482" y="60" font-size="12" font-weight="700" fill="#065f46">优化后：删 2 个死文件 + mvnd 1.0.6 常驻守护</text>
+          <rect x="482" y="74" width="186" height="48" rx="6" fill="#fff" stroke="#34d399"/>
+          <text x="575" y="94" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">所有 .java 均产出 .class</text>
+          <text x="575" y="111" text-anchor="middle" font-size="10.5" fill="#059669">时间戳比对 100% 匹配</text>
+          <text x="688" y="102" text-anchor="middle" font-size="14" font-weight="700" fill="#059669">→</text>
+          <rect x="708" y="74" width="180" height="48" rx="6" fill="#fff" stroke="#34d399"/>
+          <text x="798" y="94" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">mvnd 1.0.6 Daemon</text>
+          <text x="798" y="111" text-anchor="middle" font-size="10.5" fill="#059669">热 JVM + 并行 Reactor</text>
+          <rect x="482" y="138" width="406" height="80" rx="6" fill="#d1fae5" stroke="#10b981"/>
+          <text x="496" y="160" font-size="11.5" font-weight="700" fill="#065f46">Nothing to compile - all classes are up to date</text>
+          <text x="496" y="180" font-size="11" fill="#064e3b">• biz-core (3,036 类) + svc-erp (450 类) 全部秒级跳过</text>
+          <text x="496" y="200" font-size="11" fill="#064e3b">• 实测二次增量 test-compile 总耗时 1.72s（Wall Clock 1.293s）</text>
+        </svg>
+      </div>
+      <div class="note-banner">
+        <strong>关键取舍：</strong><code>mvnd 1.0.6</code> 内置 Maven 3.9.16 且原生兼容 JDK 11（避开需 JDK 17 + Maven 4 的 2.x 版本），通过 <code>/opt/homebrew/bin/mvnd</code> 包装脚本固化 <code>MVND_HOME</code> 与 <code>JAVA_HOME</code>，任何子 Shell / IDE 终端开箱即用。
+      </div>
+    `;
+  } else if (key === 'ssh') {
+    principleStage.innerHTML = `
+      <div class="svg-stage">
+        <svg viewBox="0 0 920 265" width="920" height="265" xmlns="http://www.w3.org/2000/svg">
+          <text x="16" y="24" font-size="13" font-weight="700" fill="#0f172a">生产双活服务组快照：7 次串行 SSH (7.88s) → 2 次并发复用 SSH (0.38s)</text>
+          <!-- Before timeline -->
+          <text x="16" y="50" font-size="11.5" font-weight="700" fill="#dc2626">优化前：逐实例循环串行发起 7 条独立连接（每次重做 TCP + SSH 密钥握手 ~1.1s）</text>
+          <g font-size="10.5" font-weight="700" fill="#fff">
+            <rect x="16" y="60" width="122" height="30" rx="5" fill="#ef4444"/><text x="77" y="79" text-anchor="middle">1. docker ps</text>
+            <rect x="142" y="60" width="116" height="30" rx="5" fill="#f87171"/><text x="200" y="79" text-anchor="middle">2. read .env</text>
+            <rect x="262" y="60" width="122" height="30" rx="5" fill="#dc2626"/><text x="323" y="79" text-anchor="middle">3. cat nginx</text>
+            <rect x="388" y="60" width="122" height="30" rx="5" fill="#ef4444"/><text x="449" y="79" text-anchor="middle">4. docker ps(重)</text>
+            <rect x="514" y="60" width="116" height="30" rx="5" fill="#f87171"/><text x="572" y="79" text-anchor="middle">5. read .env(重)</text>
+            <rect x="634" y="60" width="122" height="30" rx="5" fill="#dc2626"/><text x="695" y="79" text-anchor="middle">6. cat nginx(重)</text>
+            <rect x="760" y="60" width="140" height="30" rx="5" fill="#b91c1c"/><text x="830" y="79" text-anchor="middle">7. cat nginx(第3遍)</text>
+          </g>
+          <text x="900" y="108" text-anchor="end" font-size="11.5" font-weight="700" fill="#dc2626">实测 7.88s</text>
+
+          <!-- After timeline -->
+          <text x="16" y="142" font-size="11.5" font-weight="700" fill="#059669">优化后：ControlMaster 复用 Unix Socket + 单条远端脚本合并 + 跨主机 2 线程并发</text>
+          <rect x="16" y="156" width="240" height="34" rx="6" fill="#059669"/>
+          <text x="136" y="177" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">线程 A (prod-node)：docker ps + .env</text>
+          <rect x="16" y="198" width="210" height="34" rx="6" fill="#0891b2"/>
+          <text x="121" y="219" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">线程 B (ingress-node)：cat nginx</text>
+
+          <line x1="264" y1="192" x2="310" y2="192" stroke="#059669" stroke-width="2"/>
+          <rect x="314" y="164" width="330" height="58" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+          <text x="330" y="185" font-size="11.5" font-weight="700" fill="#065f46">内存中一次拆分组装所有实例快照</text>
+          <text x="330" y="206" font-size="11" fill="#047857">• 哨兵标记独立保留 docker ps 与 .env 各自退出码语义</text>
+
+          <rect x="664" y="164" width="236" height="58" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+          <text x="680" y="185" font-size="11.5" font-weight="700" fill="#1e40af">deploy / stop 路由透传</text>
+          <text x="680" y="206" font-size="11" fill="#1d4ed8">规划已读路由直接复用，不再重查入口</text>
+
+          <text x="900" y="246" text-anchor="end" font-size="12" font-weight="800" fill="#059669">热通道实测 0.38s（提速 20.7x）</text>
+        </svg>
+      </div>
+      <div class="note-banner">
+        <strong>安全边界：</strong><code>ControlMaster</code> 仅定向匹配云端主机与 Git 托管域名，不加到全局 <code>Host *</code>，避免干扰带 <code>ProxyJump</code> / <code>LocalForward</code> 端口转发的现场设备隧道；Socket 路径使用 <code>~/.ssh/cm/%C</code>（SHA1 定长 68 字节），彻底规避 macOS Unix Socket 104 字节路径上限。
+      </div>
+    `;
+  } else if (key === 'http') {
+    principleStage.innerHTML = `
+      <div class="svg-stage">
+        <svg viewBox="0 0 920 230" width="920" height="230" xmlns="http://www.w3.org/2000/svg">
+          <text x="16" y="24" font-size="13" font-weight="700" fill="#0f172a">CI / Flow 轮询机制：消除子进程开销、盲等 120s 与慢滴流超时漏洞</text>
+
+          <rect x="16" y="42" width="428" height="170" rx="9" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="32" y="64" font-size="12" font-weight="700" fill="#1e293b">自适应短轮询步长（覆盖 29s 热构建黄金窗口）</text>
+          <!-- Timeline ticks -->
+          <line x1="36" y1="114" x2="424" y2="114" stroke="#94a3b8" stroke-width="2"/>
+          <g font-size="10.5" font-weight="700" text-anchor="middle">
+            <circle cx="46" cy="114" r="6" fill="#2563eb"/><text x="46" y="100" fill="#2563eb">0s</text>
+            <circle cx="96" cy="114" r="6" fill="#2563eb"/><text x="96" y="100" fill="#2563eb">+2s</text>
+            <circle cx="146" cy="114" r="6" fill="#2563eb"/><text x="146" y="100" fill="#2563eb">+2s</text>
+            <circle cx="196" cy="114" r="6" fill="#2563eb"/><text x="196" y="100" fill="#2563eb">+2s</text>
+            <circle cx="262" cy="114" r="6" fill="#7c3aed"/><text x="262" y="100" fill="#7c3aed">+3s</text>
+            <circle cx="328" cy="114" r="6" fill="#7c3aed"/><text x="328" y="100" fill="#7c3aed">+3s</text>
+            <circle cx="410" cy="114" r="6" fill="#059669"/><text x="410" y="100" fill="#059669">+5s…</text>
+          </g>
+          <text x="36" y="146" font-size="11" fill="#475569">• CI 构建状态：2s → 2s → 2s → 3s → 3s → 5s（原固定 10–15s）</text>
+          <text x="36" y="168" font-size="11" fill="#475569">• 前端 Flow 流水线：3s → 3s → 3s → 5s（原 20s + 盲睡 120s）</text>
+          <text x="36" y="190" font-size="11" fill="#059669">• 显式传 --poll-interval-seconds 时严格遵循调用方指定值</text>
+
+          <rect x="464" y="42" width="440" height="170" rx="9" fill="#eff6ff" stroke="#93c5fd"/>
+          <text x="480" y="64" font-size="12" font-weight="700" fill="#1e40af">原生 _KeepAliveHttpClient 关键设计</text>
+          <text x="480" y="92" font-size="11.5" fill="#1e293b">1. <strong>零系统代理污染：</strong>直连 <code>http.client.HTTPConnection</code>，不读 <code>http_proxy</code></text>
+          <text x="480" y="118" font-size="11.5" fill="#1e293b">2. <strong>连接复用 + 断链自愈：</strong>wait 循环共用 TCP 连接，旧连接被对端关闭时透明重连 1 次</text>
+          <text x="480" y="144" font-size="11.5" fill="#1e293b">3. <strong>防慢滴流总超时：</strong>循环调用 <code>resp.read1(4096)</code>，逐片扣减 <code>deadline - monotonic()</code></text>
+          <text x="480" y="170" font-size="11.5" fill="#1e293b">4. <strong>编排 Bug 修复：</strong><code>wait-and-deploy.py</code> 补齐 <code>facts.latest.image</code> 提取</text>
+          <text x="480" y="196" font-size="11.5" font-weight="700" fill="#059669">实测单次查询 0.30s · 慢滴流 0.25s 准点拦截</text>
+        </svg>
+      </div>
+    `;
+  } else {
+    const scenarios = {
+      ready: { label: "正常启动就绪", color: "#059669", box: "#ecfdf5", msg: "四重信号全部通过 → 立即返回 READY 事实 JSON（实测 0.60s），零超等进入切流或验证。", states: ["ok", "ok", "ok", "ok"] },
+      stale: { label: "旧容器日志残留", color: "#d97706", box: "#fffbeb", msg: "容器刚重建，卷上残留旧 GitVersionInfo.log（mtime < StartedAt - 5s）→ 判定 STARTING 继续等，绝不误放行！", states: ["ok", "wait", "wait", "wait"] },
+      mismatch: { label: "发错镜像（SHA 不匹配）", color: "#dc2626", box: "#fef2f2", msg: "本次启动已新落盘 GitVersionInfo.log，但 commitFull 不匹配 --expected-sha → 立即快失败（实测 0.54s）！", states: ["ok", "fail", "ok", "ok"] },
+      crash: { label: "Spring 启动报错 / 容器退出", color: "#dc2626", box: "#fef2f2", msg: "命中 APPLICATION FAILED TO START 或容器状态 exited/dead → 立即快失败并附报错行，不再傻等 240s！", states: ["fail", "wait", "fail", "wait"] }
+    };
+    const sc = scenarios[readyStateScenario];
+    const fillMap = { ok: "#ecfdf5", wait: "#fffbeb", fail: "#fef2f2" };
+    const strokeMap = { ok: "#10b981", wait: "#f59e0b", fail: "#ef4444" };
+    const txtMap = { ok: "#065f46", wait: "#92400e", fail: "#991b1b" };
+    const badgeMap = { ok: "通过", wait: "等待/跳过", fail: "快失败" };
+
+    principleStage.innerHTML = `
+      <div class="sm-controls">
+        ${Object.entries(scenarios).map(([k, v]) => `<button class="sm-btn ${k === readyStateScenario ? 'active' : ''}" data-sc="${k}">模拟：${v.label}</button>`).join('')}
+      </div>
+      <div class="svg-stage" style="margin-top:8px;">
+        <svg viewBox="0 0 920 170" width="920" height="170" xmlns="http://www.w3.org/2000/svg">
+          <g>
+            <rect x="16" y="24" width="202" height="84" rx="8" fill="${fillMap[sc.states[0]]}" stroke="${strokeMap[sc.states[0]]}" stroke-width="1.6"/>
+            <text x="117" y="48" text-anchor="middle" font-size="12" font-weight="700" fill="${txtMap[sc.states[0]]}">① 容器态 &amp; StartedAt</text>
+            <text x="117" y="68" text-anchor="middle" font-size="10.5" fill="#475569">docker ps + inspect</text>
+            <text x="117" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="${txtMap[sc.states[0]]}">[${badgeMap[sc.states[0]]}]</text>
+
+            <text x="232" y="70" text-anchor="middle" font-size="16" font-weight="700" fill="#64748b">+</text>
+
+            <rect x="248" y="24" width="208" height="84" rx="8" fill="${fillMap[sc.states[1]]}" stroke="${strokeMap[sc.states[1]]}" stroke-width="1.6"/>
+            <text x="352" y="48" text-anchor="middle" font-size="12" font-weight="700" fill="${txtMap[sc.states[1]]}">② GitVersionInfo 新鲜度</text>
+            <text x="352" y="68" text-anchor="middle" font-size="10.5" fill="#475569">mtime &ge; StartedAt-5s + SHA</text>
+            <text x="352" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="${txtMap[sc.states[1]]}">[${badgeMap[sc.states[1]]}]</text>
+
+            <text x="470" y="70" text-anchor="middle" font-size="16" font-weight="700" fill="#64748b">+</text>
+
+            <rect x="486" y="24" width="202" height="84" rx="8" fill="${fillMap[sc.states[2]]}" stroke="${strokeMap[sc.states[2]]}" stroke-width="1.6"/>
+            <text x="587" y="48" text-anchor="middle" font-size="12" font-weight="700" fill="${txtMap[sc.states[2]]}">③ Spring 启动 / 失败日志</text>
+            <text x="587" y="68" text-anchor="middle" font-size="10.5" fill="#475569">docker logs --since StartedAt</text>
+            <text x="587" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="${txtMap[sc.states[2]]}">[${badgeMap[sc.states[2]]}]</text>
+
+            <text x="702" y="70" text-anchor="middle" font-size="16" font-weight="700" fill="#64748b">+</text>
+
+            <rect x="718" y="24" width="186" height="84" rx="8" fill="${fillMap[sc.states[3]]}" stroke="${strokeMap[sc.states[3]]}" stroke-width="1.6"/>
+            <text x="811" y="48" text-anchor="middle" font-size="12" font-weight="700" fill="${txtMap[sc.states[3]]}">④ 本机 HealthCheck</text>
+            <text x="811" y="68" text-anchor="middle" font-size="10.5" fill="#475569">127.0.0.1:&lt;port&gt; HTTP 200</text>
+            <text x="811" y="92" text-anchor="middle" font-size="11" font-weight="700" fill="${txtMap[sc.states[3]]}">[${badgeMap[sc.states[3]]}]</text>
+          </g>
+          <rect x="16" y="124" width="888" height="34" rx="7" fill="${sc.box}" stroke="${sc.color}"/>
+          <text x="30" y="145" font-size="11.5" font-weight="700" fill="${sc.color}">裁决结果：${sc.msg}</text>
+        </svg>
+      </div>
+    `;
+    principleStage.querySelectorAll('.sm-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        readyStateScenario = b.dataset.sc;
+        renderPrinciple('ready');
+      });
+    });
+  }
+}
+
+document.querySelectorAll('#principleChips .chip').forEach(ch => {
+  ch.addEventListener('click', () => {
+    document.querySelectorAll('#principleChips .chip').forEach(c => c.classList.remove('active'));
+    ch.classList.add('active');
+    renderPrinciple(ch.dataset.p);
+  });
+});
+renderPrinciple('mvn');
+
+// Render Benchmarks
+const benchList = document.getElementById('benchList');
+BENCH_DATA.forEach(item => {
+  const afterPct = Math.max(3, Math.min(100, Math.round(item.after / item.before * 100)));
+  const el = document.createElement('div');
+  el.className = 'bench-item';
+  el.innerHTML = `
+    <div class="bench-head">
+      <div class="bench-title">${item.title}</div>
+      <span class="speedup">${item.speedup}</span>
+    </div>
+    <div class="dual-bar">
+      <div class="dual-row">
+        <span class="dual-tag">优化前</span>
+        <div class="bar-track"><div class="bar-fill" style="width:100%;background:#ef4444;">${item.beforeTxt}</div></div>
+        <span class="dual-val red-text">${item.beforeTxt.split(' ')[0]}</span>
+      </div>
+      <div class="dual-row">
+        <span class="dual-tag">优化后</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${afterPct}%;background:#059669;"></div></div>
+        <span class="dual-val green-text">${item.afterTxt.split(' ')[0]}</span>
+      </div>
+    </div>
+    <div style="margin-top:6px;font-size:11.5px;color:var(--dim);">${item.note}</div>
+  `;
+  benchList.appendChild(el);
+});
+</script>
+</body>
+</html>

@@ -241,6 +241,77 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
+        <a href="/2026/12/07/dev-deploy-loop-10x-optimization/" target="_self">
+          从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/07/dev-deploy-loop-10x-optimization/" target="_self">
+        <div>
+          上一篇把多模块 Java 仓库的 CI 构建从 216 秒压到 29 秒 之后，实际跑完一轮「改代码 → 本地单测 → 推送等 CI → 部署容器 → 等启动 → 切流」体感上依然要 8–11 分钟。CI 不再是唯一瓶颈，真正的时间被分散吃掉在本地编译、SSH 握手、重复巡检和粗粒度盲等里。 为了不靠拍脑袋优化，我们直接拉取了近 21 天的 546 个 AI 编码会话日志（75 个 Antigra
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-07 17:35" pubdate>
+              2026-12-07
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/AI/" class="category-chain-item">AI</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
+            
+              <a href="/tags/CI-CD/">#CI/CD</a>
+            
+              <a href="/tags/SSH/">#SSH</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/Maven/">#Maven</a>
+            
+              <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD/">#工程效能</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
         <a href="/2026/12/07/java-monorepo-ci-216s-to-29s-optimization/" target="_self">
           多模块 Java CI 构建从 216 秒压到 29 秒：逐秒取证、两个死文件与 Docker 29 竞态踩坑复盘
         </a>
@@ -294,9 +365,9 @@
             
               <a href="/tags/Docker/">#Docker</a>
             
-              <a href="/tags/Maven/">#Maven</a>
-            
               <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/Maven/">#Maven</a>
             
           </div>
         
@@ -357,11 +428,11 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
+              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
+            
               <a href="/tags/AI-Agent/">#AI Agent</a>
             
               <a href="/tags/LLM-%E8%AF%84%E6%B5%8B/">#LLM 评测</a>
-            
-              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
             
               <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%B2%BB%E7%90%86/">#工程治理</a>
             
@@ -426,11 +497,11 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
+              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
+            
               <a href="/tags/AI-Agent/">#AI Agent</a>
             
               <a href="/tags/LLM-%E8%AF%84%E6%B5%8B/">#LLM 评测</a>
-            
-              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
             
               <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%B2%BB%E7%90%86/">#工程治理</a>
             
@@ -800,11 +871,11 @@
           <div class="post-meta">
             <i class="iconfont icon-tags"></i>
             
+              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
+            
               <a href="/tags/AI-Agent/">#AI Agent</a>
             
               <a href="/tags/LLM-%E8%AF%84%E6%B5%8B/">#LLM 评测</a>
-            
-              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
             
               <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
@@ -878,79 +949,6 @@
               <a href="/tags/MySQL/">#MySQL</a>
             
               <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/">#数据库</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/09/02/agent-toolcall-preamble-control/" target="_self">
-          ToolCall 前输出了一大段废话，Agent Runtime 应该怎么限制
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/09/02/agent-toolcall-preamble-control/" target="_self">
-        <div>
-          在一次 ERP 文档导入中，Agent 明明已经准备调用 Tool，却先输出了整张表格的识别结果、配方元素和后续计划。紧接着，ToolCall 的参数又把同一批数据完整传了一遍。 这不是普通的“回复有点啰嗦”。一次实际会话里，单轮混合了文本与 ToolCall 的 Assistant Message 达到 11,392 个 output tokens、14,890 个字符。用户侧观察到整段流程约
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-09-02 14:37" pubdate>
-              2026-09-02
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/AI/" class="category-chain-item">AI</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
-            
-              <a href="/tags/Agent/">#Agent</a>
-            
-              <a href="/tags/Pi/">#Pi</a>
-            
-              <a href="/tags/Tool-Calling/">#Tool Calling</a>
-            
-              <a href="/tags/Claude-Code/">#Claude Code</a>
-            
-              <a href="/tags/Codex/">#Codex</a>
-            
-              <a href="/tags/DeepSeek/">#DeepSeek</a>
             
           </div>
         
