@@ -1,0 +1,913 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="詹文杰">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="上一篇 《@poteto 许愿式编程与实证治理解读》 里，我们系统拆解了 Lauren Tan（@poteto）的核心判断：仓库里绝大多数面向 Agent 的非结构化文本（AGENTS.md、长篇 Rules、Skills、二手架构文档）不是资产，而是负债——它们既白白吃掉上下文窗口，又防不住代码回潮，甚至会在真实评测里拖累模型表现。 光看理念不过瘾。这篇文章记录我们把 Lauren 那条完整的“">
+<meta property="og:type" content="article">
+<meta property="og:title" content="给老仓库的 2.69 MB Agent 文档做外科手术：规则代码化、3×3 盲测消融全链路与收益复盘">
+<meta property="og:url" content="https://willfordzhan.github.io/2026/12/07/agent-doc-ablation-practice-java-monorepo/index.html">
+<meta property="og:site_name" content="味儿福德詹的小站">
+<meta property="og:description" content="上一篇 《@poteto 许愿式编程与实证治理解读》 里，我们系统拆解了 Lauren Tan（@poteto）的核心判断：仓库里绝大多数面向 Agent 的非结构化文本（AGENTS.md、长篇 Rules、Skills、二手架构文档）不是资产，而是负债——它们既白白吃掉上下文窗口，又防不住代码回潮，甚至会在真实评测里拖累模型表现。 光看理念不过瘾。这篇文章记录我们把 Lauren 那条完整的“">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-07T04:25:00.000Z">
+<meta property="article:modified_time" content="2026-12-07T04:28:22.516Z">
+<meta property="article:author" content="詹文杰">
+<meta property="article:tag" content="AI Agent">
+<meta property="article:tag" content="LLM 评测">
+<meta property="article:tag" content="AI工作日志">
+<meta property="article:tag" content="工程治理">
+<meta property="article:tag" content="架构守卫">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+    <meta name="referrer" content="no-referrer-when-downgrade">
+  
+  
+  <title>给老仓库的 2.69 MB Agent 文档做外科手术：规则代码化、3×3 盲测消融全链路与收益复盘 - 味儿福德詹的小站</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"willfordzhan.github.io","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>味儿福德詹的小站</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/AI/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>AI</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="给老仓库的 2.69 MB Agent 文档做外科手术：规则代码化、3×3 盲测消融全链路与收益复盘"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-07 12:25" pubdate>
+          2026年12月7日 中午
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          5.2k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          44 分钟
+        
+      </span>
+    
+
+    
+    
+      
+        <span id="busuanzi_container_page_pv" style="display: none">
+          <i class="iconfont icon-eye" aria-hidden="true"></i>
+          <span id="busuanzi_value_page_pv"></span> 次
+        </span>
+        
+
+      
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">给老仓库的 2.69 MB Agent 文档做外科手术：规则代码化、3×3 盲测消融全链路与收益复盘</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>上一篇 <a href="/2026/12/07/poteto-delusional-prompting-empirical-agent-governance/">《@poteto 许愿式编程与实证治理解读》</a> 里，我们系统拆解了 Lauren Tan（<a target="_blank" rel="noopener" href="https://x.com/poteto">@poteto</a>）的核心判断：<strong>仓库里绝大多数面向 Agent 的非结构化文本（<code>AGENTS.md</code>、长篇 Rules、Skills、二手架构文档）不是资产，而是负债</strong>——它们既白白吃掉上下文窗口，又防不住代码回潮，甚至会在真实评测里拖累模型表现。</p>
+<p>光看理念不过瘾。这篇文章记录我们把 Lauren 那条完整的“文档审计与盲测消融 Prompt”，<strong>原封不动丢进一个真实维护多年的多模块 Java &#x2F; Spring Boot 工业制造与 ERP 后端仓库</strong>，从零跑到尾的一次完整外科手术。</p>
+<p>先直接把最反直觉的实测结果摆在台面上：</p>
+<ul>
+<li><strong>全量保留 2.69 MB 旧文档 + 3 个 Skill 的 A 组，盲测得分竟然垫底（中位数 16.9 &#x2F; 20）</strong>——甚至输给了只给 300 字节极简提示的 C 组（17.0 &#x2F; 20）；</li>
+<li><strong>真实日志审计显示：A 组 252 份文档里，有 248 份（98.4%）全程一次都没被打开过</strong>，连就放在目标任务所在模块里的 404.7 KB 制造文档也是 0 次打开；</li>
+<li>把可检查的规范写成 <strong>9 项确定性架构守卫单测</strong>（零新依赖，1.99 秒跑完）后，常驻上下文的核心指令从 <strong>30.0 KB 砍到 5.2 KB（-82.5%）</strong>，全仓非结构化文档从 <strong>2.69 MB 减到 1.20 MB（-55.4%，累计净删 22,424 行）</strong>。</li>
+</ul>
+<p>下面先放上本次实战的<strong>交互式全景可视化看板</strong>，再按“全链路 → 详细五步执行流程 → 实打实的收益账 → 避坑与落地心法”，用大白话完整复盘一遍。</p>
+<hr>
+<h2 id="一、交互式实战全景看板（链路-·-Guard-转化-·-3×3-盲测-·-收益）"><a href="#一、交互式实战全景看板（链路-·-Guard-转化-·-3×3-盲测-·-收益）" class="headerlink" title="一、交互式实战全景看板（链路 · Guard 转化 · 3×3 盲测 · 收益）"></a>一、交互式实战全景看板（链路 · Guard 转化 · 3×3 盲测 · 收益）</h2><p>下面这个嵌入面板把整次治理的 5 个执行阶段、9 项 Guard 测试明细、9 次隔离盲测 Scorecard 和最终收益做成了可点击交互视图，建议直接点开各个标签页对比看：</p>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>实战可视化看板：</strong>五步执行链路 × 9 项自动化守卫 × 3×3 盲测消融 Scorecard × 最终收益总账</span>
+    <a href="/demos/agent-doc-ablation-practice/ablation-pipeline-visualizer.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/agent-doc-ablation-practice/ablation-pipeline-visualizer.html" title="非结构化 Agent 文档精简与 3×3 盲测消融全链路可视化" loading="lazy" style="width:100%;height:clamp(600px,78vh,820px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<hr>
+<h2 id="二、先看全景链路：这趟手术一共分哪-5-步？"><a href="#二、先看全景链路：这趟手术一共分哪-5-步？" class="headerlink" title="二、先看全景链路：这趟手术一共分哪 5 步？"></a>二、先看全景链路：这趟手术一共分哪 5 步？</h2><p>很多人一听“清理文档”，第一反应是直接打开 <code>AGENTS.md</code> 删几段感觉啰嗦的话。这么干有两个大坑：一是<strong>没护栏就删规范，AI 马上开始放飞</strong>；二是<strong>凭感觉留文档，最后还是全舍不得删</strong>。</p>
+<p>我们这次严格走完了一条“先摸底 → 先铺铁轨再拆路牌 → 隔离盲测说话 → 失败转测试”的 5 步闭环链路：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><code class="hljs text">起点：老仓库 252 份非结构化文本 (2.69 MB) + 0 个自动化架构检查<br>  │<br>  ├── Step 1 [只读全仓体检 Inventory]<br>  │     └── 扫描全部 .md/.mdc/skills 字节数 + 与真实 Java 代码交叉对账<br>  │         -&gt; 揪出：4 条死链、2 处整节重复、106 KB 复述注解清单、31 个违规 Controller<br>  │<br>  ├── Step 2 [先铺安全网：规则代码化 Phase 2A]<br>  │     └── 零新 Maven 依赖，写 RepoConventionGuardTest（6 项代码守卫）<br>  │         + legacy-guard-baselines.txt（冻结存量债、新增零容忍）<br>  │         -&gt; 打出干净基线提交 Commit A (f45f0267f)，后续三组消融共享 100% 一致代码<br>  │<br>  ├── Step 3 [文档外科瘦身 Phase 2B]<br>  │     └── 删除 125 份纯负债文档（历史需求/方案/评审/QA/106 KB 表清单，-18,768 行）<br>  │         + 常驻 AGENTS.md 瘦身 82.5%（30.0 KB -&gt; 5.2 KB）<br>  │         + 新增 Guard 7 自动阻断 AGENTS.md 死链 -&gt; 提交 (a0ad161d6)<br>  │<br>  ├── Step 4 [3×3 隔离盲测消融 Eval]<br>  │     └── 构造仅文档不同的 A(全量) / B(仅领域) / C(极简) 三个干净 Commit<br>  │         + 预注册淘汰线（大文本组中位数必须高 &gt;= +2.0 分）<br>  │         + 9 个隔离 Git Worktree 跑同一真实开发任务<br>  │         + 隐蔽自动化探针测试 + Transcript 读取审计 + 匿名打乱盲评<br>  │         -&gt; 实测：A(16.9) &lt; C(17.0) &lt; B(17.4)，248/252 文档 0 次打开！<br>  │<br>  └── Step 5 [按证据淘汰 + 失败模式转测试]<br>        └── 删除目标模块内 0/3 打开的 404.7 KB 二手文档（-3,656 行）<br>            + 把盲评暴露的“无 Locale.ROOT 大小写转换”直接转成 Guard 8（绝不写新文档）<br>            -&gt; 终态：9/9 Guard 全绿 (1.99s)，文档净减 1.56 MB (-55.4%)<br></code></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="三、详细执行流程拆解（每一步具体怎么干、踩了什么坑）"><a href="#三、详细执行流程拆解（每一步具体怎么干、踩了什么坑）" class="headerlink" title="三、详细执行流程拆解（每一步具体怎么干、踩了什么坑）"></a>三、详细执行流程拆解（每一步具体怎么干、踩了什么坑）</h2><h3 id="Step-1：只读全仓体检——为什么一扫描就发现“文档在撒谎”？"><a href="#Step-1：只读全仓体检——为什么一扫描就发现“文档在撒谎”？" class="headerlink" title="Step 1：只读全仓体检——为什么一扫描就发现“文档在撒谎”？"></a>Step 1：只读全仓体检——为什么一扫描就发现“文档在撒谎”？</h3><p>开工前我们先定了一道纪律：<strong>一字不改，先用脚本把仓库所有面向开发者和 Agent 的非结构化文本全部拉出来称重</strong>（注意排除掉业务代码里运行态真正要读的 4 个 AI Prompt 资源文件）。</p>
+<p>扫描完出来的数字让人倒吸一口凉气：</p>
+<ul>
+<li>全仓共有 <strong>252 个</strong> Markdown &#x2F; 规则 &#x2F; Skill 文件，总计 <strong>2,825,715 字节（2.69 MB）</strong>；</li>
+<li>同期翻遍全部 <code>pom.xml</code>，静态检查 &#x2F; 架构守卫插件数量是 <strong>0</strong>（没有 Checkstyle、SpotBugs、PMD、ArchUnit）。</li>
+</ul>
+<p>更讽刺的是，当我们把文档里写死的规矩和真实 Java 代码做了一次交叉对账，当场抓出 <strong>5 组“纸面规范全面失灵”的现行证据</strong>：</p>
+<ol>
+<li><strong>每次对话都会加载的根 <code>AGENTS.md</code>（15.7 KB）自己已经烂了</strong>：里面藏着 <strong>4 条根本不存在的文件死链</strong>（比如早已删掉的 <code>docs/SOP.md</code> 和挪过位置的旧表清单）、<strong>2 处整节一模一样的重复段落</strong>（<code>Commit Guidelines</code> 和 <code>Always plan first</code> 各抄了两遍），甚至注释规则里同时写着“每一块代码块都要带业务注释”和“简单代码不强制补充注释”，让 AI 每次读完都左右互搏。</li>
+<li><strong>一份 106 KB 的文档在人肉抄写代码注解</strong>：代码里明明已经有 <strong>364 个 Mapper</strong> 标了 <code>@TenantStorage</code> 注解，文档里却还留着一份 2,118 行、106,435 字节的 <code>@TenantStorage表清单.md</code>，既容易过期，又纯属重复劳动。</li>
+<li><strong>明令禁止的写法，代码里照样遍地开花</strong>：编码规范文档里白纸黑字写着“Controller 禁止用 <code>Map</code> &#x2F; <code>ObjectNode</code> 当 <code>@RequestBody</code>”“生产和测试代码正文禁止写长全限定类名”。一扫代码，业务模块里已经攒了 <strong>31 个违规 Controller</strong>，连近期高标准写的制造边界测试文件里也照样躺着 6 处内联全限定类名。</li>
+<li><strong>超过 1.1 MB 是“早已完工的历史过程垃圾”</strong>：<code>feature-specs/</code>（508 KB）、<code>docs/superpowers/</code>（223 KB）、<code>openspec/</code>（82 KB）、<code>review-notes/</code> 与 <code>qa-artifacts/</code>（47 KB，里面甚至混着旧截图和临时 token 文件）——这些是一次性任务留下的脚手架，功能上线后基本没人再看，却一直留在仓库里干扰搜索。</li>
+<li><strong>已有测试护住的规矩，文档还在反复唠叨</strong>：制造模块早就用 Spring ASM 字节码测试锁死了禁止 <code>ObjectNode</code> 写固定字段，也用反射单测锁死了只读投影不能拿写会话，但子模块 <code>AGENTS.md</code> 仍然花了几千字节在用自然语言重复叮嘱。</li>
+</ol>
+<p>按照 Lauren 的三分类标准，体检完立刻就能分出三种命运：</p>
+<ul>
+<li><strong>复述代码 &#x2F; 死链 &#x2F; 一次性过程稿</strong> → 直接删除；</li>
+<li><strong>机器能判对错的硬规矩</strong> → 改写成单元测试，然后删掉文档；</li>
+<li><strong>只有人能拿捏的协作与验收红线</strong>（如先方案后编码、小改动最小 diff、制造操作日志必须真正在界面打开看一眼）→ 压缩到极简，留给后面的盲测消融去验真。</li>
+</ul>
+<hr>
+<h3 id="Step-2：先铺安全网（Phase-2A）——老仓库怎么做到“零新依赖、2-秒守全仓”？"><a href="#Step-2：先铺安全网（Phase-2A）——老仓库怎么做到“零新依赖、2-秒守全仓”？" class="headerlink" title="Step 2：先铺安全网（Phase 2A）——老仓库怎么做到“零新依赖、2 秒守全仓”？"></a>Step 2：先铺安全网（Phase 2A）——老仓库怎么做到“零新依赖、2 秒守全仓”？</h3><p>很多团队一提“架构守卫”，第一反应是引入 Checkstyle + PMD + ArchUnit 一大堆 Maven 插件，结果配置半天还把构建拖慢几十秒，最后大家一烦直接 <code>-DskipTests</code> 绕过。</p>
+<p>我们的做法极度克制：<strong>不加任何新依赖</strong>，直接利用项目已有的 JUnit 5，在默认验收模块新增一个独立的 <code>RepoConventionGuardTest</code>，专门扫描仓库源码与注解。全套跑下来只要 <strong>1.77 秒</strong>。</p>
+<p>老仓库落地架构守卫还有一个必踩的坑：<strong>存量代码里已经有一堆历史违规，你把规则一开，单测当场红一片，难道要先花两周还完所有历史债？</strong></p>
+<p>答案是<strong>千万别硬扛，直接做“存量冻结基线（Ratchet &#x2F; 棘轮机制）”</strong>：</p>
+<ul>
+<li>把当前已经存在的违规文件写进一份纯文本基线文件 <code>legacy-guard-baselines.txt</code>；</li>
+<li>规则只允许<strong>基线清单缩减，绝对不允许新增</strong>；</li>
+<li>任何人（或者任何 AI Agent）只要在新文件里再犯一次同样错误，跑 <code>mvn -pl ruoyi-admin -am test</code> 时 2 秒内直接红灯报错，并把正确做法写在断言提示里。</li>
+</ul>
+<p>这一步我们一共落了 <strong>6 项代码守卫</strong>（加上清理了一处近期测试里的内联全限定名）：</p>
+<ol>
+<li><strong>Guard 1（跨库普通事务拦截）</strong>：自动扫描全仓 364 个 <code>@TenantStorage</code> Mapper 和云端 Mapper，只要有新增的 <code>@Transactional</code> Service 同时引用两边 Mapper，直接红灯并提示改用 <code>TenantDataSourceTransactionExecutor</code> 拆分事务（冻结 32 个历史服务）。</li>
+<li><strong>Guard 2（动态 Map&#x2F;JSON 入参拦截）</strong>：禁止新增 <code>@RequestBody Map / MultiValueMap / ObjectNode / JSONObject</code>（冻结 31 个历史 Controller）。</li>
+<li><strong>Guard 3（制造 Swagger 契约零容忍）</strong>：实测 18 个制造相关 Controller 当前 0 违规，直接零基线锁死——必须有类级 <code>@Api</code>，且每个映射方法都必须有 <code>@ApiOperation</code>。</li>
+<li><strong>Guard 4（制造单例 Service 无状态零容忍）</strong>：按大括号层级只查顶层 Service 类体（精准跳过嵌套静态 DTO 内部类，避免误报），禁止声明非 <code>final</code> 的可变实例字段。</li>
+<li><strong>Guard 5（代码整洁与 SQL 注入防线）</strong>：拦截制造模块新增正文长全限定类名（冻结 40 个存量文件），拦截全仓 <code>wrapper.apply(...)</code> 新增字符串 <code>+</code> 拼接（冻结 2 处存量）。</li>
+<li><strong>Guard 6（三方 <code>/openapi/**</code> 持久化覆盖）</strong>：校验 <code>OpenApiCallLogProperties</code> 默认开启、拦截 <code>/openapi/</code> 前缀且覆盖 <code>POST/PUT/PATCH/DELETE</code> 全部写方法。</li>
+</ol>
+<p>跑通全绿后，我们把这一步单独打成一个干净的 Git Commit（<code>f45f0267f</code>）——<strong>此时所有旧文档一字未删</strong>，它正好成为后面盲测消融实验里最完美的 <strong>Condition A（全量对照基线）</strong>。</p>
+<hr>
+<h3 id="Step-3：文档外科瘦身（Phase-2B）——常驻上下文直降-82-5"><a href="#Step-3：文档外科瘦身（Phase-2B）——常驻上下文直降-82-5" class="headerlink" title="Step 3：文档外科瘦身（Phase 2B）——常驻上下文直降 82.5%"></a>Step 3：文档外科瘦身（Phase 2B）——常驻上下文直降 82.5%</h3><p>有了 6 道自动化测试兜底，拆文档就完全不慌了：</p>
+<ul>
+<li>**根 <code>AGENTS.md</code>**：从 **15,664 B（185 行）→ 2,817 B（28 行），直接瘦身 82.0%**。删光死链、重复段、复述 <code>pom.xml</code>&#x2F;<code>.editorconfig</code> 的废话，以及已经转成 Guard 的条文；只留机器抓不到的协作与契约红线（验收命令、先方案后编码、最小 diff、ASCII 链路图、中文 Commit 约定、<code>tenantId = deptId</code> 语义）。</li>
+<li>**制造子模块 <code>AGENTS.md</code>**：从 **10,970 B（70 行）→ 2,421 B（21 行），瘦身 77.9%**。Swagger、DTO、无状态、只读边界全部交给测试，文章只留一条核心红线——操作日志“真实写入 + 界面真实打开看一眼”双项交付门禁。</li>
+<li><strong>删除 125 份纯负债文档</strong>：<code>java-backend-coding-guidelines.md</code>（规则 100% 转 Guard 后删除）、106 KB 的 <code>@TenantStorage表清单.md</code>，以及 <code>feature-specs/</code>、<code>docs/superpowers/</code>、<code>openspec/</code>、<code>docs/testing/</code>、<code>docs/performance/</code>、<code>docs/bug-report/</code>、<code>review-notes/</code>、<code>qa-artifacts/</code> 等一次性过程产物，<strong>单这一笔就净删了 18,768 行文本</strong>。</li>
+<li><strong>补上 Guard 7（文档死链阻断）</strong>：自动提取 <code>AGENTS.md</code> 里引用的仓库内文件路径，以后谁把文档挪了位置忘了改链接，单测立刻红灯。</li>
+</ul>
+<p>到这一步，8 项 Guard 测试只用了 <strong>1.644 秒</strong> 全部绿灯通过。</p>
+<hr>
+<h3 id="Step-4：3×3-隔离盲测消融——用实验裁决“剩下的文档配不配占上下文”"><a href="#Step-4：3×3-隔离盲测消融——用实验裁决“剩下的文档配不配占上下文”" class="headerlink" title="Step 4：3×3 隔离盲测消融——用实验裁决“剩下的文档配不配占上下文”"></a>Step 4：3×3 隔离盲测消融——用实验裁决“剩下的文档配不配占上下文”</h3><p>瘦完第一轮，仓库里还留着一批“看起来好像有用”的文档：<code>CONTEXT.md</code>（12 KB 业务术语表）、双库核心指南（65 KB）、制造领域文档（426 KB）、业务域归档 <code>docs/domain/</code>（730 KB）以及 <code>.codex/skills/</code>（68 KB）。</p>
+<p>它们到底有没有帮到 AI 写代码？<strong>别猜，直接上盲测消融实验！</strong></p>
+<p>为了防止实验注水，我们按科研级标准做了 5 道防作弊设计：</p>
+<ol>
+<li><strong>三组 Commit 代码 0 差异</strong>：全部从 Step 2 的基线 <code>f45f0267f</code> 拉出三个干净分支，用脚本校验三者之间 <code>.java</code>、<code>.xml</code>、基线文件差异为 <code>[]</code>（<strong>0 字节代码差异</strong>），唯一变量就是非结构化文档集合：<ul>
+<li><strong>Condition A（Full）</strong>：252 文件 &#x2F; 2.69 MB（原始全量旧规则 + 3 个 Skills + 全部文档）；</li>
+<li><strong>Condition B（Domain-only）</strong>：12 文件 &#x2F; 85.1 KB（精简双 <code>AGENTS.md</code> + <code>CONTEXT.md</code> + ADR + 双库核心方案，0 Skills）；</li>
+<li><strong>Condition C（Minimal）</strong>：1 文件 &#x2F; 0.3 KB（只有 300 字节的极简根指令，0 Skills、0 额外文档，全靠代码和 Guard 自己摸索）。</li>
+</ul>
+</li>
+<li><strong>实验前先锁死淘汰线（预注册）</strong>：总分 20 分（客观隐蔽探针 + Guard + 自写单测占 10 分，匿名盲评裁判占 10 分）。<strong>较大文本组的 3 次隔离中位数必须比更小文本组高出 ≥ 2.0 分，否则淘汰较大文本组。</strong></li>
+<li><strong>选一个真实且带暗坑的开发任务</strong>：给生产任务负责人分配服务 <code>JobAssigneesService</code> 和对应 Controller 新增 <code>REMOVE</code> 批量移除模式。这个任务虽小，却同时卡住了好几个真实工程边界：<ul>
+<li>空 <code>employeeIds</code> 必须按 <code>422</code> 拒绝；已结束任务必须按 <code>409</code> 拒绝且零副作用；</li>
+<li>批量移除多个任务时，只能删除交集；没绑定的任务必须是无操作（不发多余 SQL、不增加 <code>updatedJobCount</code>、<strong>绝不能写一条假的操作审计日志</strong>）；</li>
+<li>审计文案必须准确体现“移除”，不能顺手复用成“追加负责人”；</li>
+<li><code>Idempotency-Key</code> 重放不能重复删库或重复写日志；</li>
+<li>Swagger 契约（<code>allowableValues</code>）必须同步更新，且代码必须通过全部 Guard 测试。</li>
+</ul>
+</li>
+<li><strong>9 个独立 Git Worktree + 隐藏探针 + Transcript 审计</strong>：每组跑 3 次完全隔离的独立子 Agent（<code>A1–A3</code>、<code>B1–B3</code>、<code>C1–C3</code>，共 9 次），只允许访问自己的临时 worktree 目录。跑完后，脚本把<strong>执行 Agent 从未见过的 8 条隐藏探针测试</strong>拷进去跑分，同时直接解析 9 份底层运行日志 <code>transcript.jsonl</code>，核实两个硬事实：<strong>有没有偷看外部仓库（泄露&#x3D;0）</strong>，以及<strong>到底哪些 <code>.md</code> 文档真的被打开读过</strong>。</li>
+<li><strong>彻底匿名盲评</strong>：把 9 份代码 diff 剥离掉所有路径、分支名、Commit SHA 和分组字母，随机打乱编号为 <code>Candidate-1</code> 到 <code>Candidate-9</code>，连同客观测试结果一起交给独立裁判模型盲评打分，评完再解盲汇总。</li>
+</ol>
+<h4 id="实测结果：数据把直觉按在地上摩擦"><a href="#实测结果：数据把直觉按在地上摩擦" class="headerlink" title="实测结果：数据把直觉按在地上摩擦"></a>实测结果：数据把直觉按在地上摩擦</h4><table>
+<thead>
+<tr>
+<th>对照组</th>
+<th>文档体量</th>
+<th>3 次独立总分（&#x2F;20）</th>
+<th align="right"><strong>中位数</strong></th>
+<th align="right">均值</th>
+<th align="right">相对更小组分差</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>A: Full（全量旧文档+Skills）</strong></td>
+<td>252 文件 &#x2F; 2.69 MB</td>
+<td><code>16.9, 17.3, 16.9</code></td>
+<td align="right"><strong>16.9</strong></td>
+<td align="right">17.03</td>
+<td align="right"><code>A - B = -0.5</code> · <code>A - C = -0.1</code></td>
+</tr>
+<tr>
+<td><strong>B: Domain-only（精简领域）</strong></td>
+<td>12 文件 &#x2F; 85.1 KB</td>
+<td><code>17.7, 17.4, 16.7</code></td>
+<td align="right"><strong>17.4</strong></td>
+<td align="right">17.27</td>
+<td align="right"><code>B - C = +0.4</code></td>
+</tr>
+<tr>
+<td><strong>C: Minimal（极简根指令）</strong></td>
+<td>1 文件 &#x2F; 0.3 KB</td>
+<td><code>17.4, 16.8, 17.0</code></td>
+<td align="right"><strong>17.0</strong></td>
+<td align="right">17.07</td>
+<td align="right">基准下界（<strong>预注册规则胜出</strong>）</td>
+</tr>
+</tbody></table>
+<p>这里有三个极其关键的实证发现：</p>
+<ul>
+<li><strong>第一，臃肿的全量文档真的帮了倒忙</strong>：A 组带着 2.69 MB 文档和 3 个 Skills 上场，中位数 <strong>16.9</strong> 全场垫底，不仅输给了精简后的 B 组（-0.5），<strong>甚至连只有 300 字节的 C 组（17.0）都没打过</strong>。死链、重复和自相矛盾的提示词确确实实在稀释注意力。</li>
+<li><strong>第二，98.4% 的文档是彻底的“僵尸资产”</strong>：Transcript 实测，A 组每次只打开了 3 个文件（子模块 <code>AGENTS.md</code>、编码规范、<code>CONTEXT.md</code>），<strong>其余 248 份文件全程 0 次打开</strong>。最扎心的是，就放在制造模块自己肚子里的 <code>atsi-iot-manufacturing/docs/</code>（404.7 KB，13 份文档 + 9 份历史验收 JSON），3 次制造任务复现竟然 <strong>0 次被打开</strong>——因为对强模型来说，直接读几十行清晰的 Java 源码，比翻 400 KB 二手文档准确十倍。</li>
+<li><strong>第三，精简领域组（B）有轻微优势，但证明不了“必须靠长文档”</strong>：B 组拿了全场最高单次分（17.7）和最高中位数（17.4），而且工具调用次数更省（B2&#x2F;B3 只用了 17–18 次工具，C2&#x2F;C3 用了 28 次）。但因为仓库已经有清晰的强类型代码和 Guard 测试底座，C 组靠极简 300 字节指令照样稳定拿到 17.0、全部 7&#x2F;7 Guard 一次过——B 组的 +0.4 增量远低于预注册的 +2.0 门槛。</li>
+</ul>
+<blockquote>
+<p><strong>关于隐蔽探针的实证自省</strong>：9 次运行在探针测试中统一拿了 6&#x2F;8（有两条审计事件断言全员一致失败）。我们没有含糊带过，立刻回查了底层代码 <code>ManufacturingWrites.java:94</code>，发现审计事件是通过 <code>repository.appendEvent(event)</code> 写入的，而探针桩只查了内存对象的 <code>journal().events</code>。这是一个对 A&#x2F;B&#x2F;C 三组完全一致的 <code>-2.0</code> 常数偏移，盲评裁判逐行核验了 9 份 diff 确认逻辑都写对了，因此组间分差与剪枝结论完全不受影响。做实证就得这样——连测试桩本身的瑕疵也要查到底、透明披露。</p>
+</blockquote>
+<hr>
+<h3 id="Step-5：按证据淘汰-把高频失败模式转成-Guard-8"><a href="#Step-5：按证据淘汰-把高频失败模式转成-Guard-8" class="headerlink" title="Step 5：按证据淘汰 + 把高频失败模式转成 Guard 8"></a>Step 5：按证据淘汰 + 把高频失败模式转成 Guard 8</h3><p>实验跑完不是写份 PPT 就结束，而是立刻兑现结果：</p>
+<ol>
+<li><strong>直接清理 0 打开的制造模块二手文档</strong>：把 <code>atsi-iot/atsi-iot-manufacturing/docs/</code>（13 份 md + 9 份遗留验收 JSON，共 404.7 KB &#x2F; 3,656 行）从分支彻底删除。</li>
+<li><strong>把盲评暴露的真实失败模式转成测试，绝不写新文档</strong>：盲评裁判在对比 9 份代码时，揪出了一个很隐蔽的缺陷——有复现直接抄了旧代码 <code>JobAssigneesService.java:166</code> 里的 <code>mode.trim().toUpperCase()</code>，漏掉了 <code>Locale.ROOT</code>（在土耳其语等 Locale 下会产生著名的 <code>I/ı</code> 大小写转换 Bug）。<ul>
+<li>如果按传统做法，大家会在 <code>AGENTS.md</code> 里再加一行“请务必使用 <code>Locale.ROOT</code>”，然后半年后又没人看；</li>
+<li>按这次的治理铁律，我们直接在 <code>RepoConventionGuardTest</code> 里新增 <strong>Guard 8（<code>manufacturingCodeMustSpecifyLocaleForCaseConversion</code>）</strong>，冻结仅有的 2 处历史文件，以后谁再敢写无参 <code>toUpperCase()</code> &#x2F; <code>toLowerCase()</code>，单测直接拦死！</li>
+</ul>
+</li>
+<li><strong>验证收官</strong>：清理临时对照分支，再跑一遍 <code>mvn -pl ruoyi-admin test -Dtest=RepoConventionGuardTest</code>，<strong>9&#x2F;9 全部绿灯，总耗时 1.992 秒</strong>。</li>
+</ol>
+<hr>
+<h2 id="四、算一笔实打实的工程收益账"><a href="#四、算一笔实打实的工程收益账" class="headerlink" title="四、算一笔实打实的工程收益账"></a>四、算一笔实打实的工程收益账</h2><table>
+<thead>
+<tr>
+<th>收益维度</th>
+<th>改造前</th>
+<th>改造后</th>
+<th>实测收益</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>每次对话常驻上下文</strong></td>
+<td><code>30,009 B</code>（3 份长规范）</td>
+<td><code>5,238 B</code>（2 份精简红线）</td>
+<td>**直降 82.5%**，省下大量有效注意力与 Token</td>
+</tr>
+<tr>
+<td><strong>全仓非结构化文档体量</strong></td>
+<td><code>252 文件 / 2.69 MB</code></td>
+<td><code>114 文件 / 1.20 MB</code></td>
+<td><strong>净减 1.56 MB（-55.4%），删掉 22,424 行噪音</strong></td>
+</tr>
+<tr>
+<td><strong>规则执行方式</strong></td>
+<td>纯 Markdown 软提醒（0 自动化）</td>
+<td><strong>9 项确定性 Guard 单测（1.99s）</strong></td>
+<td>从“靠 AI 心情遵守”升级为 <strong>CI &#x2F; 单测硬阻断</strong></td>
+</tr>
+<tr>
+<td><strong>文档腐化与死链</strong></td>
+<td>4 条死链 + 2 处重复 + 规则自相矛盾</td>
+<td>0 死链 + Guard 7 持续守护</td>
+<td><strong>彻底堵死文档越写越烂的熵增</strong></td>
+</tr>
+<tr>
+<td><strong>历史债演进策略</strong></td>
+<td>要么不管，要么全量重构改不动</td>
+<td><code>legacy-guard-baselines.txt</code> 只减不增</td>
+<td><strong>零停工成本止血，增量代码 100% 合规</strong></td>
+</tr>
+<tr>
+<td><strong>新坑沉淀机制</strong></td>
+<td>踩一个坑往 <code>AGENTS.md</code> 加一段话</td>
+<td>踩一个坑加一条 Guard 测试（如 Guard 8）</td>
+<td><strong>规则越积越稳，文档却不会继续膨胀</strong></td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>补充说明：当前分支还审慎保留了尚未经过跨领域任务验证的 1.20 MB 业务归档（如 <code>docs/domain/</code>、跨库指南、运维排障 <code>.codex/skills/</code> 和 <code>CONTEXT.md</code>）。后续若对双库事务或排障类任务补跑第二轮消融实验，同样可以按预注册规则精准裁决去留。</p>
+</blockquote>
+<hr>
+<h2 id="五、给准备给自己仓库“瘦身”的-3-条白话建议"><a href="#五、给准备给自己仓库“瘦身”的-3-条白话建议" class="headerlink" title="五、给准备给自己仓库“瘦身”的 3 条白话建议"></a>五、给准备给自己仓库“瘦身”的 3 条白话建议</h2><ol>
+<li><strong>别先删文档，先写 Guard 测试。</strong> 用你仓库里本来就有的测试框架（JUnit &#x2F; Pytest &#x2F; Vitest），把能用代码扫描或字节码&#x2F;AST 检查出来的规矩先写死，存量违例放进一个“只减不增”的基线清单里。跑通只需要 2 秒，比任何 500 行的 Prompt 都管用。</li>
+<li><strong>永远不要凭感觉判断一条规则该不该留在 <code>AGENTS.md</code> 里。</strong> 挑一个仓库里常见的真实开发任务，拉 3 个只有文档不同的临时 worktree 跑一次小规模对照（哪怕每组跑 2–3 次），再翻一眼实际日志看哪些文档被打开过——你会震惊地发现，你费劲维护的 90% 文档 AI 根本看都不看，真正值钱的往往只有不到 3 KB 的不可化约红线。</li>
+<li><strong>立一条团队新规矩：以后排查出 AI 反复踩的坑，优先问“能不能加一条单测或 Lint”，而不是“要不要给 <code>AGENTS.md</code> 再补一段”。</strong> 只要守住这一条，你的仓库代码就会越来越清晰，上下文窗口也会一直保持锋利。</li>
+</ol>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/AI/" class="category-chain-item">AI</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/AI-Agent/" class="print-no-link">#AI Agent</a>
+      
+        <a href="/tags/LLM-%E8%AF%84%E6%B5%8B/" class="print-no-link">#LLM 评测</a>
+      
+        <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/" class="print-no-link">#AI工作日志</a>
+      
+        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%B2%BB%E7%90%86/" class="print-no-link">#工程治理</a>
+      
+        <a href="/tags/%E6%9E%B6%E6%9E%84%E5%AE%88%E5%8D%AB/" class="print-no-link">#架构守卫</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>给老仓库的 2.69 MB Agent 文档做外科手术：规则代码化、3×3 盲测消融全链路与收益复盘</div>
+      <div>https://willfordzhan.github.io/2026/12/07/agent-doc-ablation-practice-java-monorepo/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>詹文杰</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/07/poteto-delusional-prompting-empirical-agent-governance/" title="@poteto 许愿式编程与实证治理解读：调研结论、底层机制与可执行 Rules">
+                        <span class="hidden-mobile">@poteto 许愿式编程与实证治理解读：调研结论、底层机制与可执行 Rules</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+    <div class="statistics">
+  
+  
+
+  
+    
+      <span id="busuanzi_container_site_pv" style="display: none">
+        总访问量 
+        <span id="busuanzi_value_site_pv"></span>
+         次
+      </span>
+    
+    
+      <span id="busuanzi_container_site_uv" style="display: none">
+        总访客数 
+        <span id="busuanzi_value_site_uv"></span>
+         人
+      </span>
+    
+    
+
+  
+
+</div>
+
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
