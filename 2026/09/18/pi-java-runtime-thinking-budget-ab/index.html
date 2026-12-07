@@ -27,13 +27,13 @@
 <meta property="og:description" content="一次生产服铁水批次计划导入需要 2～3 分钟。排查后，慢点集中在 Pi Runtime 调用 Qwen 的三轮推理，Java 网关、SSE 和工具接口都没有占掉主要时间。 这次优化最后把专用导入会话的 thinking_budget 从默认的 2048 收到 768。768 不是模型的“思考等级”，也不是所有任务都应该使用的固定值，它是一次 Provider 请求允许使用的最大 reasoning">
 <meta property="og:locale" content="zh_CN">
 <meta property="article:published_time" content="2026-09-18T08:30:00.000Z">
-<meta property="article:modified_time" content="2026-12-07T04:28:22.521Z">
+<meta property="article:modified_time" content="2026-12-07T08:33:32.623Z">
 <meta property="article:author" content="詹文杰">
 <meta property="article:tag" content="AI Agent">
 <meta property="article:tag" content="LLM 评测">
 <meta property="article:tag" content="AI工作日志">
-<meta property="article:tag" content="Pi Runtime">
 <meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="Pi Runtime">
 <meta name="twitter:card" content="summary_large_image">
   
   
@@ -443,9 +443,9 @@
       
         <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/" class="print-no-link">#AI工作日志</a>
       
-        <a href="/tags/Pi-Runtime/" class="print-no-link">#Pi Runtime</a>
-      
         <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/Pi-Runtime/" class="print-no-link">#Pi Runtime</a>
       
     </div>
   
