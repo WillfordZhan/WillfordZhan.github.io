@@ -241,6 +241,77 @@
     <article class="col-12 col-md-12 mx-auto index-info">
       <h2 class="index-header">
         
+        <a href="/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/" target="_self">
+          修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%
+        </a>
+      </h2>
+
+      
+      <a class="index-excerpt index-excerpt__noimg" href="/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/" target="_self">
+        <div>
+          给一个 5,869 个文件的多模块 Java 仓库建好了 CodeGraph 知识图谱（222,252 个节点、538,248 条边、836 MB），MCP 也配齐了，但新开的 AI 编码会话依然清一色在跑 grep + read_file，一次都没调过 CodeGraph。 顺藤摸瓜查清根因（Git worktree 根目录缺 .codegraph/ 叠加规则短路）并用 APFS 写时复制（cp
+        </div>
+      </a>
+
+      <div class="index-btm post-metas">
+        
+          <div class="post-meta mr-3">
+            <i class="iconfont icon-date"></i>
+            <time datetime="2026-12-07 18:35" pubdate>
+              2026-12-07
+            </time>
+          </div>
+        
+        
+          <div class="post-meta mr-3 d-flex align-items-center">
+            <i class="iconfont icon-category"></i>
+            
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/AI/" class="category-chain-item">AI</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+          </div>
+        
+        
+          <div class="post-meta">
+            <i class="iconfont icon-tags"></i>
+            
+              <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/">#AI工作日志</a>
+            
+              <a href="/tags/MCP/">#MCP</a>
+            
+              <a href="/tags/CodeGraph/">#CodeGraph</a>
+            
+              <a href="/tags/Git-Worktree/">#Git Worktree</a>
+            
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95/">#基准测试</a>
+            
+          </div>
+        
+      </div>
+    </article>
+  </div>
+
+  <div class="row mx-auto index-card">
+    
+    
+    <article class="col-12 col-md-12 mx-auto index-info">
+      <h2 class="index-header">
+        
         <a href="/2026/12/07/dev-deploy-loop-10x-optimization/" target="_self">
           从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录
         </a>
@@ -292,9 +363,9 @@
             
               <a href="/tags/CI-CD/">#CI/CD</a>
             
-              <a href="/tags/SSH/">#SSH</a>
-            
               <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
+            
+              <a href="/tags/SSH/">#SSH</a>
             
               <a href="/tags/Maven/">#Maven</a>
             
@@ -575,9 +646,9 @@
             
               <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1/">#架构设计</a>
             
-              <a href="/tags/%E5%A4%9A%E7%A7%9F%E6%88%B7/">#多租户</a>
-            
               <a href="/tags/MES/">#MES</a>
+            
+              <a href="/tags/%E5%A4%9A%E7%A7%9F%E6%88%B7/">#多租户</a>
             
               <a href="/tags/BOM/">#BOM</a>
             
@@ -880,75 +951,6 @@
               <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/">#性能优化</a>
             
               <a href="/tags/Pi-Runtime/">#Pi Runtime</a>
-            
-          </div>
-        
-      </div>
-    </article>
-  </div>
-
-  <div class="row mx-auto index-card">
-    
-    
-    <article class="col-12 col-md-12 mx-auto index-info">
-      <h2 class="index-header">
-        
-        <a href="/2026/09/12/mysql-material-id-precision/" target="_self">
-          MySQL 隐式类型转换导致物料串查：一次 Duplicate key C 排障
-        </a>
-      </h2>
-
-      
-      <a class="index-excerpt index-excerpt__noimg" href="/2026/09/12/mysql-material-id-precision/" target="_self">
-        <div>
-          一次铁水批次配料试算报错，表面看是 Java 在把元素含量压成 Map 时遇到了重复的 C： 1java.lang.IllegalStateException: Duplicate key C  异常里出现了两个不同物料的碳含量记录。最初容易怀疑物料主数据重复、查询查了两个数据库，或者 toMap 的去重策略有问题。最后确认，真正的原因在 SQL 参数类型：数据库的 material_id 是字符
-        </div>
-      </a>
-
-      <div class="index-btm post-metas">
-        
-          <div class="post-meta mr-3">
-            <i class="iconfont icon-date"></i>
-            <time datetime="2026-09-12 18:00" pubdate>
-              2026-09-12
-            </time>
-          </div>
-        
-        
-          <div class="post-meta mr-3 d-flex align-items-center">
-            <i class="iconfont icon-category"></i>
-            
-
-<span class="category-chains">
-  
-  
-    
-      <span class="category-chain">
-        
-  <a href="/categories/%E5%90%8E%E7%AB%AF/" class="category-chain-item">后端</a>
-  
-  
-
-      </span>
-    
-  
-</span>
-
-          </div>
-        
-        
-          <div class="post-meta">
-            <i class="iconfont icon-tags"></i>
-            
-              <a href="/tags/Java/">#Java</a>
-            
-              <a href="/tags/%E8%B8%A9%E5%9D%91%E5%A4%8D%E7%9B%98/">#踩坑复盘</a>
-            
-              <a href="/tags/%E6%8E%92%E9%9A%9C/">#排障</a>
-            
-              <a href="/tags/MySQL/">#MySQL</a>
-            
-              <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/">#数据库</a>
             
           </div>
         

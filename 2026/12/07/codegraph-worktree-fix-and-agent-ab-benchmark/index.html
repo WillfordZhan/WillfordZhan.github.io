@@ -1,0 +1,888 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-default-color-scheme=auto>
+
+
+
+<head>
+  <meta charset="UTF-8">
+
+  <link rel="apple-touch-icon" sizes="76x76" href="/img/fluid.png">
+  <link rel="icon" href="/img/fluid.png">
+  
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  
+  <meta name="theme-color" content="#2f4154">
+  <meta name="author" content="詹文杰">
+  <meta name="keywords" content="">
+  
+    <meta name="description" content="给一个 5,869 个文件的多模块 Java 仓库建好了 CodeGraph 知识图谱（222,252 个节点、538,248 条边、836 MB），MCP 也配齐了，但新开的 AI 编码会话依然清一色在跑 grep + read_file，一次都没调过 CodeGraph。 顺藤摸瓜查清根因（Git worktree 根目录缺 .codegraph&#x2F; 叠加规则短路）并用 APFS 写时复制（cp">
+<meta property="og:type" content="article">
+<meta property="og:title" content="修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A&#x2F;B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%">
+<meta property="og:url" content="https://willfordzhan.github.io/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/index.html">
+<meta property="og:site_name" content="味儿福德詹的小站">
+<meta property="og:description" content="给一个 5,869 个文件的多模块 Java 仓库建好了 CodeGraph 知识图谱（222,252 个节点、538,248 条边、836 MB），MCP 也配齐了，但新开的 AI 编码会话依然清一色在跑 grep + read_file，一次都没调过 CodeGraph。 顺藤摸瓜查清根因（Git worktree 根目录缺 .codegraph&#x2F; 叠加规则短路）并用 APFS 写时复制（cp">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-07T10:35:00.000Z">
+<meta property="article:modified_time" content="2026-12-07T10:36:56.727Z">
+<meta property="article:author" content="詹文杰">
+<meta property="article:tag" content="AI工作日志">
+<meta property="article:tag" content="MCP">
+<meta property="article:tag" content="CodeGraph">
+<meta property="article:tag" content="Git Worktree">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="基准测试">
+<meta name="twitter:card" content="summary_large_image">
+  
+  
+    <meta name="referrer" content="no-referrer-when-downgrade">
+  
+  
+  <title>修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36% - 味儿福德詹的小站</title>
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/twitter-bootstrap/4.6.1/css/bootstrap.min.css" />
+
+
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/github-markdown-css/4.0.0/github-markdown.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/hint.css/2.7.0/hint.min.css" />
+
+  <link  rel="stylesheet" href="https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.css" />
+
+
+
+<!-- 主题依赖的图标库，不要自行修改 -->
+<!-- Do not modify the link that theme dependent icons -->
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1749284_5i9bdhy70f8.css">
+
+
+
+<link rel="stylesheet" href="//at.alicdn.com/t/c/font_1736178_k526ubmyhba.css">
+
+
+<link  rel="stylesheet" href="/css/main.css" />
+
+
+  <link id="highlight-css" rel="stylesheet" href="/css/highlight.css" />
+  
+    <link id="highlight-css-dark" rel="stylesheet" href="/css/highlight-dark.css" />
+  
+
+
+
+
+  <script id="fluid-configs">
+    var Fluid = window.Fluid || {};
+    Fluid.ctx = Object.assign({}, Fluid.ctx)
+    var CONFIG = {"hostname":"willfordzhan.github.io","root":"/","version":"1.9.8","typing":{"enable":true,"typeSpeed":70,"cursorChar":"_","loop":false,"scope":[]},"anchorjs":{"enable":true,"element":"h1,h2,h3,h4,h5,h6","placement":"left","visible":"hover","icon":""},"progressbar":{"enable":true,"height_px":3,"color":"#29d","options":{"showSpinner":false,"trickleSpeed":100}},"code_language":{"enable":true,"default":"TEXT"},"copy_btn":true,"image_caption":{"enable":true},"image_zoom":{"enable":true,"img_url_replace":["",""]},"toc":{"enable":true,"placement":"right","headingSelector":"h1,h2,h3,h4,h5,h6","collapseDepth":0},"lazyload":{"enable":true,"loading_img":"/img/loading.gif","onlypost":false,"offset_factor":2},"web_analytics":{"enable":false,"follow_dnt":true,"baidu":null,"google":{"measurement_id":null},"tencent":{"sid":null,"cid":null},"leancloud":{"app_id":null,"app_key":null,"server_url":null,"path":"window.location.pathname","ignore_local":false},"umami":{"src":null,"website_id":null,"domains":null,"start_time":"2024-01-01T00:00:00.000Z","token":null,"api_server":null}},"search_path":"/local-search.xml","include_content_in_search":true};
+
+    if (CONFIG.web_analytics.follow_dnt) {
+      var dntVal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
+      Fluid.ctx.dnt = dntVal && (dntVal.startsWith('1') || dntVal.startsWith('yes') || dntVal.startsWith('on'));
+    }
+  </script>
+  <script  src="/js/utils.js" ></script>
+  <script  src="/js/color-schema.js" ></script>
+  
+
+
+  
+<meta name="generator" content="Hexo 7.3.0"></head>
+
+
+<body>
+  
+
+  <header>
+    
+
+<div class="header-inner" style="height: 70vh;">
+  <nav id="navbar" class="navbar fixed-top  navbar-expand-lg navbar-dark scrolling-navbar">
+  <div class="container">
+    <a class="navbar-brand" href="/">
+      <strong>味儿福德詹的小站</strong>
+    </a>
+
+    <button id="navbar-toggler-btn" class="navbar-toggler" type="button" data-toggle="collapse"
+            data-target="#navbarSupportedContent"
+            aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <div class="animated-icon"><span></span><span></span><span></span></div>
+    </button>
+
+    <!-- Collapsible content -->
+    <div class="collapse navbar-collapse" id="navbarSupportedContent">
+      <ul class="navbar-nav ml-auto text-center">
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/" target="_self">
+                <i class="iconfont icon-home-fill"></i>
+                <span>首页</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/AI/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>AI</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/archives/" target="_self">
+                <i class="iconfont icon-archive-fill"></i>
+                <span>归档</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/categories/" target="_self">
+                <i class="iconfont icon-category-fill"></i>
+                <span>分类</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/tags/" target="_self">
+                <i class="iconfont icon-tags-fill"></i>
+                <span>标签</span>
+              </a>
+            </li>
+          
+        
+          
+          
+          
+          
+            <li class="nav-item">
+              <a class="nav-link" href="/about/" target="_self">
+                <i class="iconfont icon-user-fill"></i>
+                <span>关于</span>
+              </a>
+            </li>
+          
+        
+        
+          <li class="nav-item" id="search-btn">
+            <a class="nav-link" target="_self" href="javascript:;" data-toggle="modal" data-target="#modalSearch" aria-label="Search">
+              <i class="iconfont icon-search"></i>
+            </a>
+          </li>
+          
+        
+        
+          <li class="nav-item" id="color-toggle-btn">
+            <a class="nav-link" target="_self" href="javascript:;" aria-label="Color Toggle">
+              <i class="iconfont icon-dark" id="color-toggle-icon"></i>
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</nav>
+
+  
+
+<div id="banner" class="banner" parallax=true
+     style="background: url('/img/default.png') no-repeat center center; background-size: cover;">
+  <div class="full-bg-img">
+    <div class="mask flex-center" style="background-color: rgba(0, 0, 0, 0.3)">
+      <div class="banner-text text-center fade-in-up">
+        <div class="h2">
+          
+            <span id="subtitle" data-typed-text="修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%"></span>
+          
+        </div>
+
+        
+          
+  <div class="mt-3">
+    
+    
+      <span class="post-meta">
+        <i class="iconfont icon-date-fill" aria-hidden="true"></i>
+        <time datetime="2026-12-07 18:35" pubdate>
+          2026年12月7日 晚上
+        </time>
+      </span>
+    
+  </div>
+
+  <div class="mt-1">
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-chart"></i>
+        
+          3.3k 字
+        
+      </span>
+    
+
+    
+      <span class="post-meta mr-2">
+        <i class="iconfont icon-clock-fill"></i>
+        
+        
+        
+          28 分钟
+        
+      </span>
+    
+
+    
+    
+      
+        <span id="busuanzi_container_page_pv" style="display: none">
+          <i class="iconfont icon-eye" aria-hidden="true"></i>
+          <span id="busuanzi_value_page_pv"></span> 次
+        </span>
+        
+
+      
+    
+  </div>
+
+
+        
+      </div>
+
+      
+    </div>
+  </div>
+</div>
+
+</div>
+
+  </header>
+
+  <main>
+    
+      
+
+<div class="container-fluid nopadding-x">
+  <div class="row nomargin-x">
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+
+    </div>
+
+    <div class="col-lg-8 nopadding-x-md">
+      <div class="container nopadding-x-md" id="board-ctn">
+        <div id="board">
+          <article class="post-content mx-auto">
+            <h1 id="seo-header">修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%</h1>
+            
+            
+              <div class="markdown-body">
+                
+                <p>给一个 5,869 个文件的多模块 Java 仓库建好了 CodeGraph 知识图谱（222,252 个节点、538,248 条边、836 MB），MCP 也配齐了，但新开的 AI 编码会话依然清一色在跑 <code>grep + read_file</code>，一次都没调过 CodeGraph。</p>
+<p>顺藤摸瓜查清根因（Git worktree 根目录缺 <code>.codegraph/</code> 叠加规则短路）并用 APFS 写时复制（<code>cp -c</code> 0.33 秒克隆）+ 本地 Git hook + 3 份全局 Prompt 修复后，我们对两个真实跨模块代码调研任务跑了 <strong>6 组受控 A&#x2F;B 对比实验</strong>。结果很意外：<strong>如果只把 CodeGraph 接通并走默认 MCP，单次输出 22–26 KB 在客户端 100% 触发超阈值落盘，反而会在全仓枚举类任务上比纯 <code>git grep</code> 多花 2 轮、慢 48 秒；把工具路由调优为「<code>codegraph node</code> CLI 零落盘直出 + 广度计数直走 <code>git grep</code>」后，两类任务合计推理轮数从 36 轮降到 23 轮（-36.1%），端到端耗时从 518s 降到 384s（-25.9%），Cache Read Token 下降 47.6%。</strong></p>
+<p>先放本次排查链路、MCP 落盘税原理与 6 组受控实测数据的交互式看板（支持切换 4 个标签页查看细节）：</p>
+<div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">
+    <span><strong>实测交互看板：</strong>Worktree 失效链路 × APFS 修复 × MCP 落盘税图解 × 6 组受控 A/B 基准</span>
+    <a href="/demos/codegraph-worktree-fix-and-agent-ab-benchmark/codegraph-ab-visualizer.html" target="_blank" rel="noopener">新窗口全屏打开 ↗</a>
+  </div>
+  <iframe src="/demos/codegraph-worktree-fix-and-agent-ab-benchmark/codegraph-ab-visualizer.html" title="CodeGraph 在 Git Worktree 下的失效排查与 6 组受控 A/B 基准看板" loading="lazy" style="width:100%;height:clamp(620px,78vh,840px);border:0;display:block;background:#f8fafc;"></iframe>
+</div>
+
+<hr>
+<h2 id="一、怎么发现的：4-级连锁短路让新会话全部跳过-CodeGraph"><a href="#一、怎么发现的：4-级连锁短路让新会话全部跳过-CodeGraph" class="headerlink" title="一、怎么发现的：4 级连锁短路让新会话全部跳过 CodeGraph"></a>一、怎么发现的：4 级连锁短路让新会话全部跳过 CodeGraph</h2><p>日常开发使用多任务工作区工具为每个需求独立创建 Git linked worktree（路径位于主仓外部的 <code>/path/to/worktrees/&lt;repo&gt;/&lt;task&gt;</code>）。检查近 10 个新会话日志后，发现 Agent 并非没看到 CodeGraph，而是第一轮探测就直接短路放弃：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs text">新会话在 linked worktree 启动（/path/to/worktrees/&lt;repo&gt;/&lt;task&gt;）<br>  -&gt; 1. 读全局规则（GEMINI.md / AGENTS.md / CLAUDE.md）<br>       -&gt; 默认规则写死：若仓库根目录无 .codegraph/，直接跳过 CodeGraph<br>  -&gt; 2. 检查当前 worktree 根目录 .codegraph/<br>       -&gt; 不存在（所有 worktree 目录均为 0 个；唯一 836 MB 索引仅在主仓）<br>  -&gt; 3. 即使强制调用 MCP 或 CLI 也会失败/降级<br>       -&gt; CodeGraph 只向上遍历父目录找 .codegraph/，不沿 .git 指针回退主仓<br>       -&gt; MCP 启动时进入无默认项目模式（instructions.md 标记 no default project，projectPath 变必填）<br>       -&gt; CLI `codegraph explore` 直接退出提示：no .codegraph/ index exists<br>  -&gt; 4. 叠加 Lazy MCP 机制<br>       -&gt; 工具未在首轮展开 schema，模型执行 `ls -la .codegraph` 报错后立刻切回 grep/read<br>  -&gt; 结果：所有 worktree 下的新会话 100% 绕开 CodeGraph<br></code></pre></td></tr></table></figure>
+
+<p>这里有一个常见误区：<strong>能不能直接把主仓的 <code>.codegraph/</code> 软链（symlink）到每个 worktree？</strong></p>
+<p>不能。检查 CodeGraph 源码 <code>sync/worktree.js</code> 可知，CodeGraph 明确按独立工作树维护 SQLite 索引（WAL 模式 + 按文件 <code>mtime</code>&#x2F;<code>content_hash</code> 更新）。多个不同分支的 worktree 共享同一份 <code>codegraph.db</code>，一方面并发写会冲突并反复互相覆写，另一方面查出来的永远是主仓分支的代码，当前分支新增或修改的符号完全不可见。</p>
+<hr>
+<h2 id="二、修复方案：APFS-写时复制克隆-本地-Git-Hook-全局-Prompt"><a href="#二、修复方案：APFS-写时复制克隆-本地-Git-Hook-全局-Prompt" class="headerlink" title="二、修复方案：APFS 写时复制克隆 + 本地 Git Hook + 全局 Prompt"></a>二、修复方案：APFS 写时复制克隆 + 本地 Git Hook + 全局 Prompt</h2><p>动手前先核实了主仓 <code>codegraph.db</code> 的表结构（<code>sqlite3</code> 抽查 <code>nodes</code>、<code>files</code>、<code>project_metadata</code>）：</p>
+<ul>
+<li><code>nodes.file_path</code> 与 <code>files.path</code> 存的<strong>全部是相对仓库根目录的路径</strong>，没有任何主仓绝对路径硬编码；</li>
+<li><code>files</code> 表为每个文件记录了 SHA-256 <code>content_hash</code>，增量同步时即使 worktree 文件的 <code>mtime</code> 不同，内容未变的文件也不会全量重解析。</li>
+</ul>
+<p>这让 macOS APFS 的写时复制（Copy-on-Write）成了最优解：每个 worktree 拥有完全独立可写的 <code>.codegraph/codegraph.db</code>，但克隆瞬间几乎零耗时、零实体磁盘增量。整个修复完全落在用户本地，不改动共享业务仓库：</p>
+<h3 id="1-本地脚本：-local-bin-codegraph-worktree-sync"><a href="#1-本地脚本：-local-bin-codegraph-worktree-sync" class="headerlink" title="1. 本地脚本：~/.local/bin/codegraph-worktree-sync"></a>1. 本地脚本：<code>~/.local/bin/codegraph-worktree-sync</code></h3><p>脚本根据 <code>git rev-parse --show-toplevel</code> 与 <code>--git-common-dir</code> 自动定位当前 worktree 和主仓根目录，先对主仓非空 WAL 做一次温和 <code>PRAGMA wal_checkpoint(PASSIVE)</code>，再用 <code>cp -c</code> 原子克隆到当前 worktree 并执行增量 <code>codegraph sync</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs bash"><span class="hljs-comment"># 核心克隆与原子落位逻辑（节选）</span><br><span class="hljs-keyword">if</span> [[ -s <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-wal&quot;</span> ]] &amp;&amp; <span class="hljs-built_in">command</span> -v sqlite3 &gt;/dev/null 2&gt;&amp;1; <span class="hljs-keyword">then</span><br>  sqlite3 <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db&quot;</span> <span class="hljs-string">&quot;PRAGMA busy_timeout=1000; PRAGMA wal_checkpoint(PASSIVE);&quot;</span> &gt;/dev/null 2&gt;&amp;1 || <span class="hljs-literal">true</span><br><span class="hljs-keyword">fi</span><br><br>TMP_DB=<span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/.codegraph.db.tmp.$$&quot;</span><br><span class="hljs-built_in">cp</span> -c <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$TMP_DB</span>&quot;</span> || <span class="hljs-built_in">cp</span> <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$TMP_DB</span>&quot;</span><br><span class="hljs-keyword">if</span> [[ -s <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-wal&quot;</span> ]]; <span class="hljs-keyword">then</span><br>  <span class="hljs-built_in">cp</span> -c <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-wal&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/codegraph.db-wal&quot;</span> || <span class="hljs-built_in">cp</span> <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-wal&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/codegraph.db-wal&quot;</span><br>  [[ -f <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-shm&quot;</span> ]] &amp;&amp; (<span class="hljs-built_in">cp</span> -c <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-shm&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/codegraph.db-shm&quot;</span> || <span class="hljs-built_in">cp</span> <span class="hljs-string">&quot;<span class="hljs-variable">$MAIN_CG</span>/codegraph.db-shm&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/codegraph.db-shm&quot;</span>)<br><span class="hljs-keyword">fi</span><br><span class="hljs-built_in">mv</span> <span class="hljs-string">&quot;<span class="hljs-variable">$TMP_DB</span>&quot;</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_CG</span>/codegraph.db&quot;</span><br></code></pre></td></tr></table></figure>
+
+<p>在当前 worktree 实测效果：</p>
+<ul>
+<li><strong>APFS 克隆 836 MB 索引库</strong>：<code>real 0.33s</code>，克隆前后磁盘可用空间无减少（0 额外实体占用）；</li>
+<li>**随后增量 <code>codegraph sync</code>**：主仓索引落后 2 天、相差 <strong>204 个文件</strong>（新增 36、修改 151、删除 17，17,322 个节点），核心解析仅用 <strong>13.9s</strong>，含全仓扫描与动态分派链接总计 <strong>32.75s</strong>，未触发 5,869 文件的全量重建；</li>
+<li><strong>MCP 即刻生效</strong>：同步完成后无需重启 MCP 服务，直接调用 <code>codegraph_explore</code> 3 秒返回结果，且 <code>.codegraph/</code> 被 <code>.gitignore</code> 干净忽略。</li>
+</ul>
+<h3 id="2-主仓本地-Git-Hook：-git-hooks-post-checkout"><a href="#2-主仓本地-Git-Hook：-git-hooks-post-checkout" class="headerlink" title="2. 主仓本地 Git Hook：.git/hooks/post-checkout"></a>2. 主仓本地 Git Hook：<code>.git/hooks/post-checkout</code></h3><p><code>git worktree add</code> 新建 worktree 并首次 checkout 分支时，会自动触发共享 <code>.git/hooks/post-checkout</code>（参数 <code>$1</code> 为 40 个 <code>0</code>，<code>$3</code> 为 <code>1</code>）。在本地 <code>.git/hooks/post-checkout</code>（不入版本库）里挂接脚本，实现新建 worktree 自动无感克隆并在后台异步 sync，同时加上低磁盘护栏（可用空间 <code>&lt; 5GB</code> 时自动跳过）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs bash"><span class="hljs-keyword">if</span> [[ <span class="hljs-string">&quot;<span class="hljs-variable">$&#123;3:-0&#125;</span>&quot;</span> != <span class="hljs-string">&quot;1&quot;</span> ]] || [[ <span class="hljs-string">&quot;<span class="hljs-variable">$&#123;1:-&#125;</span>&quot;</span> != <span class="hljs-string">&quot;0000000000000000000000000000000000000000&quot;</span> ]]; <span class="hljs-keyword">then</span><br>  <span class="hljs-built_in">exit</span> 0<br><span class="hljs-keyword">fi</span><br>AVAIL_KB=<span class="hljs-string">&quot;<span class="hljs-subst">$(df -k <span class="hljs-string">&quot;<span class="hljs-variable">$WT_ROOT</span>&quot;</span> 2&gt;/dev/null | awk &#x27;NR==2 &#123;print $4&#125;&#x27;)</span>&quot;</span><br><span class="hljs-keyword">if</span> [[ -n <span class="hljs-string">&quot;<span class="hljs-variable">$AVAIL_KB</span>&quot;</span> ]] &amp;&amp; [[ <span class="hljs-string">&quot;<span class="hljs-variable">$AVAIL_KB</span>&quot;</span> -lt 5242880 ]]; <span class="hljs-keyword">then</span><br>  <span class="hljs-built_in">exit</span> 0<br><span class="hljs-keyword">fi</span><br><span class="hljs-string">&quot;<span class="hljs-variable">$HOME</span>/.local/bin/codegraph-worktree-sync&quot;</span> --<span class="hljs-built_in">bg</span> <span class="hljs-string">&quot;<span class="hljs-variable">$WT_ROOT</span>&quot;</span> &gt;/dev/null 2&gt;&amp;1 || <span class="hljs-literal">true</span><br></code></pre></td></tr></table></figure>
+
+<h3 id="3-本地三套全局-Agent-Prompt-同步更新"><a href="#3-本地三套全局-Agent-Prompt-同步更新" class="headerlink" title="3. 本地三套全局 Agent Prompt 同步更新"></a>3. 本地三套全局 Agent Prompt 同步更新</h3><p>同步修改 <code>~/.gemini/GEMINI.md</code>、<code>~/.codex/AGENTS.md</code>、<code>~/.claude/CLAUDE.md</code>：将 worktree 识别与自动补全逻辑独立写在 <code>&lt;!-- CODEGRAPH_END --&gt;</code> 之后，避免后续 <code>codegraph install/upgrade</code> 覆盖；当已有老 worktree 尚无 <code>.codegraph/</code> 时，Agent 检测到主仓存在索引即可先执行 0.33 秒的 <code>codegraph-worktree-sync --bg .</code>，而不是直接放弃。</p>
+<hr>
+<h2 id="三、受控-A-B-实验：为什么默认-MCP-在任务-2-反而输了？"><a href="#三、受控-A-B-实验：为什么默认-MCP-在任务-2-反而输了？" class="headerlink" title="三、受控 A&#x2F;B 实验：为什么默认 MCP 在任务 2 反而输了？"></a>三、受控 A&#x2F;B 实验：为什么默认 MCP 在任务 2 反而输了？</h2><p>光修通不算完，必须量化验证「用 CodeGraph 到底能不能省轮数和耗时」。我们在同一个已同步索引的 worktree、同一个模型下，用隔离的只读子代理逐组串行执行（避免并发 IO 竞争），设计了两类极具代表性的多模块代码调研题：</p>
+<ul>
+<li><strong>Task 1（跨模块调用链 + SPI 动态分派）</strong>：追踪独立制造模块 <code>mfg-domain</code> 中模板 BOM 渲染与动态 Hook 执行的完整链路（入口控制器、应用服务、3 个核心渲染&#x2F;求值&#x2F;树变更类的职责边界，以及经由 <code>ManufacturingHost</code> SPI 动态分派到 <code>svc-erp</code> 的实现类与交互数据）。</li>
+<li><strong>Task 2（全仓调用方影响面 + 跨库事务与补偿模式）</strong>：查清 <code>TenantDataSourceTransactionExecutor</code> 定义与全部公共方法、底层如何拆分物理库与逻辑库事务、追踪全仓跨 7 个模块的典型调用方，并归纳配合“禁止跨库混用 <code>@Transactional</code>”守卫落地的失败补偿模式。</li>
+</ul>
+<p>第一轮跑完 <strong>无 CodeGraph 对照组</strong> vs <strong>默认 MCP CodeGraph 组</strong>（共 4 组），从原始 <code>transcript.jsonl</code> 提取出精确数据后，立刻发现了反直觉现象：</p>
+<ul>
+<li><strong>Task 1（跨模块 SPI 链路）</strong>：默认 MCP 把推理轮数从 <strong>21 轮降到 14 轮（-33.3%）</strong>，耗时从 <strong>311.0s 降到 204.0s（-34.4%）</strong>，优势明显；</li>
+<li><strong>Task 2（全仓调用方枚举 + 补偿模式）</strong>：默认 MCP 反而从 <strong>15 轮涨到 17 轮（+13.3%）</strong>，耗时从 <strong>207.0s 涨到 255.0s（+23.2%）</strong>，Cache Read Token 暴涨 **+84.6%**！</li>
+</ul>
+<p>深挖 4 份原始日志的逐轮工具调用轨迹，揪出了两个之前完全没意识到的工程陷阱：</p>
+<h3 id="陷阱-1：Antigravity-中-MCP-大输出-100-触发“落盘税”"><a href="#陷阱-1：Antigravity-中-MCP-大输出-100-触发“落盘税”" class="headerlink" title="陷阱 1：Antigravity 中 MCP 大输出 100% 触发“落盘税”"></a>陷阱 1：Antigravity 中 MCP 大输出 100% 触发“落盘税”</h3><p>统计两轮实验中默认 MCP 组的全部 <code>call_mcp_tool(codegraph_explore)</code> 调用：</p>
+<ul>
+<li><strong>Task 1</strong>：9 次 MCP 调用，<strong>9 次全部落盘</strong>（23–26 KB）；模型被迫额外调用 <strong>9 次 <code>read_file</code></strong> 去读 <code>.system_generated/steps/&lt;N&gt;/output.txt</code>；</li>
+<li><strong>Task 2</strong>：5 次 MCP 调用，<strong>5 次全部落盘</strong>（13–25 KB）；模型被迫额外调用 <strong>6 次 <code>read_file</code></strong> 读落盘文件。</li>
+</ul>
+<p>实测验证，即使显式传 <code>maxFiles: 3</code>，<code>codegraph explore</code> 内部仍按约 26 KB 的字符预算填满输出；而客户端对超过 ~10 KB 的 MCP 返回值直接落盘且不给预览，把原本 1 轮完成的图谱探索硬生生拆成了 <code>call_mcp_tool → 落盘 → 下一轮 read_file(output.txt)</code> 两轮。</p>
+<h3 id="陷阱-2：把图谱工具当成全仓文本计数工具用"><a href="#陷阱-2：把图谱工具当成全仓文本计数工具用" class="headerlink" title="陷阱 2：把图谱工具当成全仓文本计数工具用"></a>陷阱 2：把图谱工具当成全仓文本计数工具用</h3><p>Task 2 需要统计“全仓 134 个引用类分布在哪些模块”。默认 MCP 组先对<strong>类名</strong>跑了 <code>codegraph callers TenantDataSourceTransactionExecutor</code>，结果 <code>callers</code> 默认截断前 20 条，且传类名只返回 <code>import</code> 它的 namespace（行号全是 <code>:1</code>），传方法名 <code>executeTenant</code> 才返回真实方法调用点；模型卡住后又试了一次本机未安装的 <code>rg</code>（报错白费 1 轮），最后才切回 <code>git grep -l</code>。一来一回在广度统计上白白烧掉 3–4 轮。</p>
+<h3 id="二次调优：按场景分工-codegraph-node-零落盘直出"><a href="#二次调优：按场景分工-codegraph-node-零落盘直出" class="headerlink" title="二次调优：按场景分工 + codegraph node 零落盘直出"></a>二次调优：按场景分工 + <code>codegraph node</code> 零落盘直出</h3><p>实测 <code>codegraph node TenantDataSourceTransactionExecutor</code>（Shell CLI）：仅 <strong>5.5 KB</strong>、<strong>1 秒内 inline 完整直出</strong>（零落盘！），一次性给出精确路径、全部 14 个成员签名与行号、Javadoc 注释以及调用者列表。</p>
+<p>据此我们二次更新了 3 份本地全局 Prompt，定下清晰的工具分工路由：</p>
+<ol>
+<li><strong>跨模块调用链 &#x2F; SPI 动态分派 &#x2F; 陌生模块摸底 &#x2F; 单类精确大纲</strong>：优先通过 CLI 执行 <code>codegraph node &lt;Symbol&gt;</code>（2–6 KB 零落盘直出）、<code>codegraph callers &lt;methodName&gt;</code>（传方法名而非类名）或 <code>codegraph explore &quot;&lt;query&gt;&quot;</code>；</li>
+<li><strong>全仓引用计数 &#x2F; 按模块穷举文件列表 &#x2F; 中文注释与字面量检索</strong>：直接用 <code>git grep -l / -n</code>（明确标注本机无 <code>rg</code>，禁止试错）。</li>
+</ol>
+<p>随后用完全相同的两道题加跑第 3 档 <strong>调优路由 CodeGraph 组（2 组）</strong>。</p>
+<hr>
+<h2 id="四、6-组受控实验实测总账"><a href="#四、6-组受控实验实测总账" class="headerlink" title="四、6 组受控实验实测总账"></a>四、6 组受控实验实测总账</h2><p>以下全部数据均直接由 Python 脚本解析 6 份独立子会话原始 <code>transcript.jsonl</code> 统计得出（口径统一截至交付完整调研报告的 <code>send_message</code> 完成时刻，无估算）：</p>
+<table>
+<thead>
+<tr>
+<th>任务</th>
+<th>实验组</th>
+<th align="right">推理轮数</th>
+<th align="right">端到端耗时</th>
+<th align="right">探索工具数</th>
+<th align="right">MCP 落盘 &#x2F; 二次读盘</th>
+<th align="right">新增 Input Token</th>
+<th align="right">Cache Read Token</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Task 1</strong><br>跨模块 SPI 链路</td>
+<td>无 CodeGraph 对照</td>
+<td align="right">21 轮</td>
+<td align="right">311.0s</td>
+<td align="right">49（11 grep + 38 read）</td>
+<td align="right">0 &#x2F; 0</td>
+<td align="right">162,391</td>
+<td align="right">1,411,015</td>
+</tr>
+<tr>
+<td><strong>Task 1</strong><br>跨模块 SPI 链路</td>
+<td>默认 MCP CodeGraph</td>
+<td align="right">14 轮 (<code>-33.3%</code>)</td>
+<td align="right">204.0s (<code>-34.4%</code>)</td>
+<td align="right">42（9 MCP + 24 源码 + 9 读盘）</td>
+<td align="right"><strong>9 &#x2F; 9</strong></td>
+<td align="right">159,320 (<code>-1.9%</code>)</td>
+<td align="right">1,164,766 (<code>-17.5%</code>)</td>
+</tr>
+<tr>
+<td><strong>Task 1</strong><br>跨模块 SPI 链路</td>
+<td><strong>调优路由 CodeGraph</strong></td>
+<td align="right"><strong>11 轮 (<code>-47.6%</code>)</strong></td>
+<td align="right"><strong>186.0s (<code>-40.2%</code>)</strong></td>
+<td align="right">44（3 CG CLI + 6 grep + 35 read）</td>
+<td align="right"><strong>0 &#x2F; 0</strong></td>
+<td align="right"><strong>104,819 (<code>-35.5%</code>)</strong></td>
+<td align="right"><strong>564,788 (<code>-60.0%</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>Task 2</strong><br>全仓调用方与补偿</td>
+<td>无 CodeGraph 对照</td>
+<td align="right">15 轮</td>
+<td align="right">207.0s</td>
+<td align="right">39（10 grep + 29 read）</td>
+<td align="right">0 &#x2F; 0</td>
+<td align="right">92,773</td>
+<td align="right">602,459</td>
+</tr>
+<tr>
+<td><strong>Task 2</strong><br>全仓调用方与补偿</td>
+<td>默认 MCP CodeGraph</td>
+<td align="right">17 轮 (<code>+13.3%</code>)</td>
+<td align="right">255.0s (<code>+23.2%</code>)</td>
+<td align="right">42（5 MCP + 1 CLI + 7 grep + 23 源码 + 6 读盘）</td>
+<td align="right"><strong>5 &#x2F; 6</strong></td>
+<td align="right">121,959 (<code>+31.5%</code>)</td>
+<td align="right">1,112,270 (<code>+84.6%</code>)</td>
+</tr>
+<tr>
+<td><strong>Task 2</strong><br>全仓调用方与补偿</td>
+<td><strong>调优路由 CodeGraph</strong></td>
+<td align="right"><strong>12 轮 (<code>-20.0%</code>)</strong></td>
+<td align="right"><strong>198.0s (<code>-4.3%</code>)</strong></td>
+<td align="right">39（2 CG CLI + 12 grep + 25 read）</td>
+<td align="right"><strong>0 &#x2F; 0</strong></td>
+<td align="right"><strong>78,520 (<code>-15.4%</code>)</strong></td>
+<td align="right"><strong>490,235 (<code>-18.6%</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>两任务合计</strong></td>
+<td>无 CodeGraph 对照</td>
+<td align="right"><strong>36 轮</strong></td>
+<td align="right"><strong>518.0s</strong></td>
+<td align="right">88</td>
+<td align="right">0 &#x2F; 0</td>
+<td align="right">255,164</td>
+<td align="right">2,013,474</td>
+</tr>
+<tr>
+<td><strong>两任务合计</strong></td>
+<td>默认 MCP CodeGraph</td>
+<td align="right">31 轮 (<code>-13.9%</code>)</td>
+<td align="right">459.0s (<code>-11.4%</code>)</td>
+<td align="right">84</td>
+<td align="right">14 &#x2F; 15</td>
+<td align="right">281,279 (<code>+10.2%</code>)</td>
+<td align="right">2,277,036 (<code>+13.1%</code>)</td>
+</tr>
+<tr>
+<td><strong>两任务合计</strong></td>
+<td><strong>调优路由 CodeGraph</strong></td>
+<td align="right"><strong>23 轮 (<code>-36.1%</code>)</strong></td>
+<td align="right"><strong>384.0s (<code>-25.9%</code>)</strong></td>
+<td align="right">83</td>
+<td align="right"><strong>0 &#x2F; 0</strong></td>
+<td align="right"><strong>183,339 (<code>-28.1%</code>)</strong></td>
+<td align="right"><strong>1,055,023 (<code>-47.6%</code>)</strong></td>
+</tr>
+</tbody></table>
+<p>从实测结果可以得出三个直接判断：</p>
+<ol>
+<li><strong>图谱收益高度依赖问题形态</strong>：在“跨模块 + 接口&#x2F;SPI 动态分派”这类 <code>grep</code> 需要逐层摸索的任务（Task 1）上，CodeGraph 收益极大——调优后轮数砍掉近一半（<code>21 → 11</code>），耗时降 40.2%，Cache Read Token 降 60.0%。</li>
+<li><strong>输出截断与二次读盘会吃掉工具收益</strong>：默认 MCP 虽然也把 Task 1 压到了 14 轮，但 100% 落盘导致的 15 次二次 <code>read_file</code> 让两任务合计的 Prompt Token 不降反升（Input <code>+10.2%</code>、Cache Read <code>+13.1%</code>）；改用零落盘的 CLI 大纲 + 精准 <code>read_file</code> 后，才真正把轮数、耗时与 Token 三项指标同步压到最低。</li>
+<li>**不要教条式用图谱替代一切 <code>grep</code>**：全仓按模块统计 134 个引用文件这种广度枚举任务，<code>git grep -l</code> 耗时 0.1 秒且无截断上限；让 CodeGraph 负责深链路和单类大纲、让 <code>git grep</code> 负责广度枚举与中文检索，才能在 Task 2 上也反超纯 <code>grep</code> 对照组。</li>
+</ol>
+<hr>
+<h2 id="五、残留代价与维护注意"><a href="#五、残留代价与维护注意" class="headerlink" title="五、残留代价与维护注意"></a>五、残留代价与维护注意</h2><p>这套方案跑通后有两项需要长期留意的工程代价：</p>
+<ol>
+<li><strong>增量 Sync 的 COW 磁盘膨胀</strong>：<code>cp -c</code> 克隆瞬间磁盘增量是 0，但当主仓索引落后当前分支较多时（如本次落后 204 个文件），<code>codegraph sync</code> 更新 SQLite B-Tree 与 FTS 索引会触发写时复制页分裂，实测净增约 634 MB 磁盘空间。因此需要定期在主仓执行一次 <code>codegraph sync</code> 缩小与新分支的差异，并保留 <code>post-checkout</code> 中可用空间 <code>&lt; 5GB</code> 自动跳过的护栏；旧 worktree 清理时 <code>.codegraph/</code> 会随目录自动回收。</li>
+<li><strong>升级覆盖边界</strong>：后续运行 <code>codegraph upgrade</code> 或 <code>codegraph install</code> 时，可能重写全局 Prompt 里 <code>&lt;!-- CODEGRAPH_START --&gt; ... &lt;!-- CODEGRAPH_END --&gt;</code> 之间的默认文本，将自定义 worktree 补全与路由规则独立放在注释块之外可以避免配置丢失。</li>
+</ol>
+
+                
+              </div>
+            
+            <hr/>
+            <div>
+              <div class="post-metas my-3">
+  
+    <div class="post-meta mr-3 d-flex align-items-center">
+      <i class="iconfont icon-category"></i>
+      
+
+<span class="category-chains">
+  
+  
+    
+      <span class="category-chain">
+        
+  <a href="/categories/AI/" class="category-chain-item">AI</a>
+  
+  
+
+      </span>
+    
+  
+</span>
+
+    </div>
+  
+  
+    <div class="post-meta">
+      <i class="iconfont icon-tags"></i>
+      
+        <a href="/tags/AI%E5%B7%A5%E4%BD%9C%E6%97%A5%E5%BF%97/" class="print-no-link">#AI工作日志</a>
+      
+        <a href="/tags/MCP/" class="print-no-link">#MCP</a>
+      
+        <a href="/tags/CodeGraph/" class="print-no-link">#CodeGraph</a>
+      
+        <a href="/tags/Git-Worktree/" class="print-no-link">#Git Worktree</a>
+      
+        <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" class="print-no-link">#性能优化</a>
+      
+        <a href="/tags/%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95/" class="print-no-link">#基准测试</a>
+      
+    </div>
+  
+</div>
+
+
+              
+  
+
+  <div class="license-box my-3">
+    <div class="license-title">
+      <div>修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%</div>
+      <div>https://willfordzhan.github.io/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/</div>
+    </div>
+    <div class="license-meta">
+      
+        <div class="license-meta-item">
+          <div>作者</div>
+          <div>詹文杰</div>
+        </div>
+      
+      
+        <div class="license-meta-item license-meta-date">
+          <div>发布于</div>
+          <div>2026年12月7日</div>
+        </div>
+      
+      
+      
+        <div class="license-meta-item">
+          <div>许可协议</div>
+          <div>
+            
+              
+              
+                <a class="print-no-link" target="_blank" href="https://creativecommons.org/licenses/by/4.0/">
+                  <span class="hint--top hint--rounded" aria-label="BY - 署名">
+                    <i class="iconfont icon-cc-by"></i>
+                  </span>
+                </a>
+              
+            
+          </div>
+        </div>
+      
+    </div>
+    <div class="license-icon iconfont"></div>
+  </div>
+
+
+
+              
+                <div class="post-prevnext my-3">
+                  <article class="post-prev col-6">
+                    
+                    
+                  </article>
+                  <article class="post-next col-6">
+                    
+                    
+                      <a href="/2026/12/07/dev-deploy-loop-10x-optimization/" title="从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录">
+                        <span class="hidden-mobile">从 546 次 AI 编码会话日志抠出 10 倍提速：本地增量编译、SSH 并发复用与事件驱动发布实录</span>
+                        <span class="visible-mobile">下一篇</span>
+                        <i class="iconfont icon-arrowright"></i>
+                      </a>
+                    
+                  </article>
+                </div>
+              
+            </div>
+
+            
+          </article>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-col d-none d-lg-block col-lg-2">
+      
+  <aside class="sidebar" style="margin-left: -1rem">
+    <div id="toc">
+  <p class="toc-header">
+    <i class="iconfont icon-list"></i>
+    <span>目录</span>
+  </p>
+  <div class="toc-body" id="toc-body"></div>
+</div>
+
+
+
+  </aside>
+
+
+    </div>
+  </div>
+</div>
+
+
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+  
+
+
+
+
+
+
+
+    
+
+    
+      <a id="scroll-top-button" aria-label="TOP" href="#" role="button">
+        <i class="iconfont icon-arrowup" aria-hidden="true"></i>
+      </a>
+    
+
+    
+      <div class="modal fade" id="modalSearch" tabindex="-1" role="dialog" aria-labelledby="ModalLabel"
+     aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header text-center">
+        <h4 class="modal-title w-100 font-weight-bold">搜索</h4>
+        <button type="button" id="local-search-close" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body mx-3">
+        <div class="md-form mb-5">
+          <input type="text" id="local-search-input" class="form-control validate">
+          <label data-error="x" data-success="v" for="local-search-input">关键词</label>
+        </div>
+        <div class="list-group" id="local-search-result"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    
+
+    
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+  
+    <div class="footer-content">
+       <a href="https://hexo.io" target="_blank" rel="nofollow noopener"><span>Hexo</span></a> <i class="iconfont icon-love"></i> <a href="https://github.com/fluid-dev/hexo-theme-fluid" target="_blank" rel="nofollow noopener"><span>Fluid</span></a> 
+    </div>
+  
+  
+    <div class="statistics">
+  
+  
+
+  
+    
+      <span id="busuanzi_container_site_pv" style="display: none">
+        总访问量 
+        <span id="busuanzi_value_site_pv"></span>
+         次
+      </span>
+    
+    
+      <span id="busuanzi_container_site_uv" style="display: none">
+        总访客数 
+        <span id="busuanzi_value_site_uv"></span>
+         人
+      </span>
+    
+    
+
+  
+
+</div>
+
+  
+  
+</div>
+
+  </footer>
+
+  <!-- Scripts -->
+  
+  <script  src="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.js" ></script>
+  <link  rel="stylesheet" href="https://lib.baomitu.com/nprogress/0.2.0/nprogress.min.css" />
+
+  <script>
+    NProgress.configure({"showSpinner":false,"trickleSpeed":100})
+    NProgress.start()
+    window.addEventListener('load', function() {
+      NProgress.done();
+    })
+  </script>
+
+
+<script  src="https://lib.baomitu.com/jquery/3.6.4/jquery.min.js" ></script>
+<script  src="https://lib.baomitu.com/twitter-bootstrap/4.6.1/js/bootstrap.min.js" ></script>
+<script  src="/js/events.js" ></script>
+<script  src="/js/plugins.js" ></script>
+
+
+  <script  src="https://lib.baomitu.com/typed.js/2.0.12/typed.min.js" ></script>
+  <script>
+    (function (window, document) {
+      var typing = Fluid.plugins.typing;
+      var subtitle = document.getElementById('subtitle');
+      if (!subtitle || !typing) {
+        return;
+      }
+      var text = subtitle.getAttribute('data-typed-text');
+      
+        typing(text);
+      
+    })(window, document);
+  </script>
+
+
+
+
+  
+    <script  src="/js/img-lazyload.js" ></script>
+  
+
+
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/tocbot/4.20.1/tocbot.min.js', function() {
+    var toc = jQuery('#toc');
+    if (toc.length === 0 || !window.tocbot) { return; }
+    var boardCtn = jQuery('#board-ctn');
+    var boardTop = boardCtn.offset().top;
+
+    window.tocbot.init(Object.assign({
+      tocSelector     : '#toc-body',
+      contentSelector : '.markdown-body',
+      linkClass       : 'tocbot-link',
+      activeLinkClass : 'tocbot-active-link',
+      listClass       : 'tocbot-list',
+      isCollapsedClass: 'tocbot-is-collapsed',
+      collapsibleClass: 'tocbot-is-collapsible',
+      scrollSmooth    : true,
+      includeTitleTags: true,
+      headingsOffset  : -boardTop,
+    }, CONFIG.toc));
+    if (toc.find('.toc-list-item').length > 0) {
+      toc.css('visibility', 'visible');
+    }
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('tocbot' in window) {
+        tocbot.refresh();
+        var toc = jQuery('#toc');
+        if (toc.length === 0 || !tocbot) {
+          return;
+        }
+        if (toc.find('.toc-list-item').length > 0) {
+          toc.css('visibility', 'visible');
+        }
+      }
+    });
+  });
+</script>
+
+
+  <script src=https://lib.baomitu.com/clipboard.js/2.0.11/clipboard.min.js></script>
+
+  <script>Fluid.plugins.codeWidget();</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/anchor-js/5.0.0/anchor.min.js', function() {
+    window.anchors.options = {
+      placement: CONFIG.anchorjs.placement,
+      visible  : CONFIG.anchorjs.visible
+    };
+    if (CONFIG.anchorjs.icon) {
+      window.anchors.options.icon = CONFIG.anchorjs.icon;
+    }
+    var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+    var res = [];
+    for (var item of el) {
+      res.push('.markdown-body > ' + item.trim());
+    }
+    if (CONFIG.anchorjs.placement === 'left') {
+      window.anchors.options.class = 'anchorjs-link-left';
+    }
+    window.anchors.add(res.join(', '));
+
+    Fluid.events.registerRefreshCallback(function() {
+      if ('anchors' in window) {
+        anchors.removeAll();
+        var el = (CONFIG.anchorjs.element || 'h1,h2,h3,h4,h5,h6').split(',');
+        var res = [];
+        for (var item of el) {
+          res.push('.markdown-body > ' + item.trim());
+        }
+        if (CONFIG.anchorjs.placement === 'left') {
+          anchors.options.class = 'anchorjs-link-left';
+        }
+        anchors.add(res.join(', '));
+      }
+    });
+  });
+</script>
+
+
+  
+<script>
+  Fluid.utils.createScript('https://lib.baomitu.com/fancybox/3.5.7/jquery.fancybox.min.js', function() {
+    Fluid.plugins.fancyBox();
+  });
+</script>
+
+
+  <script>Fluid.plugins.imageCaption();</script>
+
+  <script  src="/js/local-search.js" ></script>
+
+  <script defer src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js" ></script>
+
+
+
+
+
+<!-- 主题的启动项，将它保持在最底部 -->
+<!-- the boot of the theme, keep it at the bottom -->
+<script  src="/js/boot.js" ></script>
+
+
+  
+
+  <noscript>
+    <div class="noscript-warning">博客在允许 JavaScript 运行的环境下浏览效果更佳</div>
+  </noscript>
+</body>
+</html>
