@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Java 多模块 CI 构建从 216s 到 29s：排查链路、原理与实测看板</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --muted: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --sub: #475569;
+    --dim: #64748b;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --cyan: #0891b2;
+    --cyan-soft: #ecfeff;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    line-height: 1.55;
+    font-size: 13px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--card); color: var(--sub); border: 1px solid var(--border);
+  }
+  .pill.green { background: var(--green-soft); color: var(--green); border-color: #a7f3d0; }
+  .pill.blue { background: var(--blue-soft); color: var(--blue); border-color: #bfdbfe; }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .tab-btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--sub);
+    padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .tab-btn.active { background: var(--blue); color: #ffffff; border-color: var(--blue); }
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+  }
+  .card-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 760px) {
+    .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .kpi {
+    background: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .kpi-label { font-size: 11px; color: var(--dim); font-weight: 600; }
+  .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 11px; color: var(--sub); margin-top: 2px; }
+  .green-text { color: var(--green); }
+  .red-text { color: var(--red); }
+  .blue-text { color: var(--blue); }
+  .amber-text { color: var(--amber); }
+
+  /* Waterfall bars */
+  .wf-list { display: flex; flex-direction: column; gap: 10px; }
+  .wf-row { display: grid; grid-template-columns: 170px 1fr 70px; align-items: center; gap: 10px; }
+  @media (max-width: 640px) { .wf-row { grid-template-columns: 1fr; gap: 4px; } }
+  .wf-label { font-size: 12px; font-weight: 600; color: var(--text); }
+  .wf-sub { font-size: 11px; color: var(--dim); font-weight: 400; display: block; }
+  .wf-track {
+    position: relative; height: 24px; background: var(--muted); border-radius: 6px; overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .wf-bar {
+    position: absolute; top: 0; bottom: 0; border-radius: 4px;
+    display: flex; align-items: center; padding: 0 6px; font-size: 11px; font-weight: 700; color: #fff;
+    white-space: nowrap; transition: all 0.25s ease;
+  }
+  .wf-time { font-size: 12px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .c-git { background: #64748b; }
+  .c-mvn { background: #2563eb; }
+  .c-ext { background: #7c3aed; }
+  .c-img { background: #d97706; }
+  .c-push { background: #059669; }
+  .c-total-old { background: #dc2626; }
+  .c-total-new { background: #059669; }
+
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip {
+    border: 1px solid var(--border); background: var(--muted); color: var(--sub);
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .chip.active { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); }
+
+  /* Timeline */
+  .steps { display: flex; flex-direction: column; gap: 8px; }
+  .step-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--card);
+    cursor: pointer; transition: border-color 0.15s ease;
+  }
+  .step-item:hover { border-color: var(--blue); }
+  .step-item.active { border-color: var(--blue); background: var(--blue-soft); }
+  .step-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
+    border-radius: 999px; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; margin-right: 8px; flex-shrink: 0;
+  }
+  .step-name { font-weight: 700; font-size: 13px; display: flex; align-items: center; }
+  .step-tag { font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag-red { background: var(--red-soft); color: var(--red); }
+  .tag-amber { background: var(--amber-soft); color: var(--amber); }
+  .tag-green { background: var(--green-soft); color: var(--green); }
+  .tag-purple { background: var(--purple-soft); color: var(--purple); }
+  .step-body { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--sub); display: none; }
+  .step-item.active .step-body { display: block; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11.5px; background: var(--muted); padding: 1px 5px; border-radius: 4px; color: var(--text);
+  }
+
+  /* Dependency graph simulator */
+  .svc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  @media (max-width: 640px) { .svc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .svc-box {
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--muted);
+    color: var(--dim); font-size: 12px; transition: all 0.2s ease;
+  }
+  .svc-box.hit {
+    background: var(--green-soft); border-color: var(--green); color: var(--text); font-weight: 700;
+  }
+  .svc-box .svc-meta { font-size: 10.5px; font-weight: 400; color: var(--sub); margin-top: 2px; }
+  .plan-summary {
+    margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--blue-soft); border: 1px solid #bfdbfe;
+    font-size: 12px; color: var(--text);
+  }
+
+  /* Comparison flow */
+  .flow-box {
+    border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--muted);
+  }
+  .flow-step {
+    background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; margin-top: 6px; font-size: 12px;
+  }
+  .flow-arrow { text-align: center; color: var(--dim); font-size: 11px; margin: 2px 0; }
+
+  /* Pitfall table */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid var(--border); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--muted); font-weight: 700; color: var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <div class="title">Java 多模块 CI 构建提速实战：216s → 29s 全链路看板</div>
+      <div class="subtitle">27 个 Maven 模块 · 4,929 个 Java 文件 · 9 个 Spring Boot 镜像 · 16 核 / 7.7 GiB 虚拟机真实取证</div>
+    </div>
+    <div class="badge-row">
+      <span class="pill green">热缓存 9 服务实测 29s (-86.6%)</span>
+      <span class="pill blue">Maven 103s → 13s</span>
+      <span class="pill amber">Docker+Push 106s → 15s</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="waterfall">1. 耗时瀑布对比</button>
+    <button class="tab-btn" data-tab="forensics">2. 排查取证链路</button>
+    <button class="tab-btn" data-tab="mechanism">3. 依赖图与无竞态原理</button>
+    <button class="tab-btn" data-tab="pitfalls">4. 踩坑实录与总账</button>
+  </div>
+
+  <!-- TAB 1: WATERFALL -->
+  <div id="tab-waterfall" class="panel active">
+    <div class="grid-4">
+      <div class="kpi">
+        <div class="kpi-label">优化前全量耗时（实测）</div>
+        <div class="kpi-val red-text">180 ~ 216s</div>
+        <div class="kpi-sub">单测已跳过（0s），纯编译+制镜+推送</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">优化后热缓存 9 服务（实测）</div>
+        <div class="kpi-val green-text">29s</div>
+        <div class="kpi-sub">Maven 13s + 解压 8s + 制镜 4s + 推送 3s</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Maven 关键瓶颈</div>
+        <div class="kpi-val blue-text">52 ~ 68s</div>
+        <div class="kpi-sub">核心业务模块 3,037 文件 + 2 个死文件致无法增量</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Docker 阶段压缩</div>
+        <div class="kpi-val green-text">106s → 15s</div>
+        <div class="kpi-sub">去 1.86GB 拷贝与 sleep 9s，宿主机 4 路并发解压</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>阶段级时间轴对比（单位：秒，统一按 220s 标尺对齐）</span>
+        <div class="chip-row" style="margin:0;">
+          <button class="chip active" data-wf="before_1535">优化前 15:35 实测 (216s)</button>
+          <button class="chip" data-wf="before_0945">优化前 09:45 实测 (180s)</button>
+          <button class="chip" data-wf="after_warm">优化后同提交热缓存实测 (29s)</button>
+          <button class="chip" data-wf="after_dev_mfg">优化后 dev 改局部模块预估 (~35s)</button>
+          <button class="chip" data-wf="after_core">优化后改核心库预估 (~90s)</button>
+        </div>
+      </div>
+      <div id="wf-desc" style="font-size:12px;color:var(--sub);margin-bottom:12px;"></div>
+      <div id="wf-container" class="wf-list"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: FORENSICS -->
+  <div id="tab-forensics" class="panel">
+    <div class="card">
+      <div class="card-title"><span>点击展开每一步的真实证据与转折点</span><span style="font-size:11px;color:var(--dim);">全部数字来自构建库记录与运行日志</span></div>
+      <div class="steps" id="forensics-steps">
+        <div class="step-item active">
+          <div class="step-head">
+            <div class="step-name"><span class="step-num">1</span>推翻直觉假设：构建慢不是因为跑了单测</div>
+            <span class="step-tag tag-red">假设证伪</span>
+          </div>
+          <div class="step-body">
+            第一反应是“push 前本地已跑过单测，CI 跳过单测就能提速”。直连构建机查看 <code>build.sh</code> 与当天 49,292 行 <code>app.log</code> 发现：脚本早已带 <code>-DskipTests=true -Dmaven.test.skip=true</code>，全部 27 个模块均打印 <code>Not compiling test sources</code> / <code>Tests are skipped.</code>。<strong>单测耗时 = 0s</strong>，必须继续查真实瓶颈。
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-head">
+            <div class="step-name"><span class="step-num">2</span>逐秒拆解：Maven 占一半（103s），串行 Docker+Push 占另一半（106s）</div>
+            <span class="step-tag tag-amber">瓶颈量化</span>
+          </div>
+          <div class="step-body">
+            对照构建上报库与 <code>app.log</code> Reactor Summary：
+            <br>• Maven 占 82s–103s：核心库 <code>biz-core</code>（3,037 个 Java 文件）单模块耗时 <strong>52s–68s</strong> 卡死关键路径；虚拟机 16 核却仅 <strong>7.7 GiB 内存且 Swap 常驻 4.5 GiB</strong>，<code>-T 1C</code> 开 16 线程挤爆内存，而本机已装的 <code>mvnd</code> 竟未被启用。
+            <br>• Docker 制镜串行占 <strong>~72s</strong>：每服务 <code>cp -f</code> 拷贝 206–280MB fat JAR（合计 <strong>1.86 GB</strong>）+ 硬编码 <code>sleep 1 × 9</code>（白睡 9 秒）+ 串行 9 次 <code>docker build</code>（每次传 230MB 上下文 + 容器内起 JVM 跑 <code>layertools extract</code>）。
+            <br>• 镜像推送占 <strong>~34s</strong>：5+4 两批推送，未改动的服务也全量重打重推。
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-head">
+            <div class="step-name"><span class="step-num">3</span>增量编译实测抓出真凶：2 个不产出 .class 的死文件让增量彻底失效</div>
+            <span class="step-tag tag-purple">关键发现</span>
+          </div>
+          <div class="step-body">
+            在构建机实测去掉 <code>clean</code> 跑增量 <code>mvnd package</code>：大部分模块秒过（<code>Nothing to compile</code>，<code>svc-pda</code> 从 23.5s 降到 1.78s），但未做任何改动的 <code>biz-core</code>（41.5s）和 <code>svc-erp</code>（10.2s）依然全量重编！
+            <br>用 Python 比对 <code>src/main/java</code> 与 <code>target/classes</code> 后瞬间定位：
+            <br>• <code>biz-core</code> 里存在 1 个 <strong>0 字节空文件</strong>（<code>DeadQueryVo.java</code>）；
+            <br>• <code>svc-erp</code> 里存在 1 个 <strong>369 行全注释文件</strong>（<code>CommentedPluginController.java</code>）。
+            <br><code>maven-compiler-plugin</code> 见不到对应的 <code>.class</code>，于是每次增量构建都把两个最大模块判为过期！
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-head">
+            <div class="step-name"><span class="step-num">4</span>上线实测踩坑：Docker 29 同仓库并发 Build+Push 触发 Manifest 竞态</div>
+            <span class="step-tag tag-red">现场止损</span>
+          </div>
+          <div class="step-body">
+            第一版优化尝试把每个服务的 <code>extract + docker build + docker push</code> 放进 4 路并发池边建边推，实测 9 个服务有 8 个在 <code>docker push</code> 阶段报错：
+            <br><code>image with reference registry.example.com/...:svc-dev was found but does not provide any platform</code>。
+            <br>根因：9 个服务共用同一个镜像仓库名（仅 Tag 不同），Docker 29.1.3 containerd 存储后端在并发 <code>docker build</code> 写同一 repo 索引时，与并发 <code>docker push</code> 发生竞态。改为<strong>三段式（并发解压 → 顺序秒级 build → 全并发 push）</strong>后彻底消除。
+          </div>
+        </div>
+        <div class="step-item">
+          <div class="step-head">
+            <div class="step-name"><span class="step-num">5</span>首轮推送 125s 谜团与热缓存 29s 验收</div>
+            <span class="step-tag tag-green">闭环验证</span>
+          </div>
+          <div class="step-body">
+            三段式首轮运行 Maven 降到 21.7s，但 8 个服务的 <code>docker_push</code> 耗时 96–129s，而前一次已推过的 <code>svc-job-admin</code> 仅耗时 <strong>1s</strong>。
+            <br>原因：旧两阶段 Dockerfile 在容器内以 <code>root (0:0)</code> 解压，新方案在宿主机以构建用户 <code>(1000:1000)</code> 解压，导致约 200MB/服务的 <code>dependencies/</code> 基础层 UID 变化、首次触发 1.6GB 冷上传。基础层入库后紧接着跑稳态热缓存验证：<strong>全量 9 服务总耗时 29s</strong>（Maven 13s + 解压 8s + 制镜 4s + 推送 3s），容器内 <code>/app</code> 目录与 <code>git.json</code> 校验完全一致。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: MECHANISM -->
+  <div id="tab-mechanism" class="panel">
+    <div class="card">
+      <div class="card-title">
+        <span>交互模拟器：<code>plan_build.py</code> 动态依赖图与构建范围决策</span>
+        <span style="font-size:11px;color:var(--dim);">点击下方变更场景，观察 Maven 与 Docker 实际范围</span>
+      </div>
+      <div class="chip-row" id="sim-chips">
+        <button class="chip active" data-sim="mfg">dev：只改 domain-mfg</button>
+        <button class="chip" data-sim="erp">dev：只改 svc-erp</button>
+        <button class="chip" data-sim="biz">dev：改 biz-core 公共库</button>
+        <button class="chip" data-sim="same_rel">release/*：同提交切换</button>
+        <button class="chip" data-sim="test_only">dev：只改 src/test 或 docs</button>
+        <button class="chip" data-sim="pom_del">任意分支：改 pom.xml 或删源码</button>
+      </div>
+      <div class="plan-summary" id="sim-summary"></div>
+      <div class="svc-grid" id="sim-services"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span>旧链路：二阶段串行 Docker（~106s）</span><span class="step-tag tag-red">高 I/O + 串行阻塞</span></div>
+        <div class="flow-box">
+          <div class="flow-step"><strong>1. 串行拷贝 1.86 GB</strong>：对 9 个服务逐个 <code>cp -f app.jar</code> + <code>sleep 1</code>（白等 9s）</div>
+          <div class="flow-arrow">↓</div>
+          <div class="flow-step"><strong>2. 串行 9 次 docker build（~72s）</strong>：每次传 206–280MB build context，容器内启 JVM 跑 <code>layertools extract</code> + <code>touch -d @0</code></div>
+          <div class="flow-arrow">↓</div>
+          <div class="flow-step"><strong>3. 分 5+4 两批 push（~34s）</strong>：第一批等最慢服务结束后才启动第二批，未变动服务全陪跑</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>新链路：无竞态三段式（热缓存 ~15s）</span><span class="step-tag tag-green">并发解压 + 零竞态</span></div>
+        <div class="flow-box">
+          <div class="flow-step"><strong>Phase A · 宿主机 4 路并发解压（8s）</strong>：直接从 <code>target/*.jar</code> 跑宿主机 JDK <code>layertools extract</code> + <code>touch -d @0</code>，零拷贝、零 <code>sleep</code></div>
+          <div class="flow-arrow">↓</div>
+          <div class="flow-step"><strong>Phase B · 单阶段顺序秒级制镜（4s）</strong>：直接 <code>COPY extracted/...</code>，基础依赖层命中 BuildKit <code>CACHED</code>，单镜像 0–1s 且彻底规避 Docker 29 同 repo 竞态</div>
+          <div class="flow-arrow">↓</div>
+          <div class="flow-step"><strong>Phase C · 目标服务全量并发推送（3s）</strong>：与 <code>docker build</code> 隔离，全部命中 <code>Layer already exists</code>，仅推变动薄层并并发上报状态</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: PITFALLS & SUMMARY -->
+  <div id="tab-pitfalls" class="panel">
+    <div class="card">
+      <div class="card-title"><span>本次优化踩到的 3 个典型坑与根治方案</span></div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:18%;">坑点</th>
+            <th style="width:27%;">真实报错 / 现象</th>
+            <th style="width:28%;">根因</th>
+            <th style="width:27%;">解决方式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>死 Java 文件破坏增量编译</strong></td>
+            <td>代码零改动时，<code>biz-core</code>（41.5s）与 <code>svc-erp</code>（10.2s）仍报 <code>Changes detected</code></td>
+            <td>各自存在 1 个空文件 / 全注释 <code>.java</code>，不产出 <code>.class</code>，导致编译器每次判过期</td>
+            <td>构建改用 <code>mvnd install</code> + <code>-pl</code> 精准构建，跳过未改库；并标记 2 个死文件供业务仓库清理</td>
+          </tr>
+          <tr>
+            <td><strong>Docker 29 同仓并发 Manifest 竞态</strong></td>
+            <td>8/9 服务 push 报错：<code>was found but does not provide any platform</code></td>
+            <td>9 服务共用同一仓库名不同 Tag，并发 <code>docker build</code> 与 <code>docker push</code> 争抢 repo index</td>
+            <td>拆分为「并发解压 → 顺序秒级 build → 全并发 push」三段式，build 与 push 完全解耦</td>
+          </tr>
+          <tr>
+            <td><strong>宿主机解压 UID 变化致首轮冷推</strong></td>
+            <td>新脚本首轮 8 个服务 push 耗时 96–129s，已推过的第 9 个仅 1s</td>
+            <td>旧容器内 <code>root(0:0)</code> vs 宿主机 <code>user(1000:1000)</code>，致 200MB 依赖层摘要首次变化</td>
+            <td>首轮推送完成后自动入 Registry 缓存，次轮起全部命中 <code>Layer already exists</code>（3s 完成）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>维护代价、安全兜底与回滚边界</span></div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:24%;">维度</th>
+            <th>当前设计</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>增量构建防假失败</strong></td>
+            <td>若增量/按模块 <code>mvnd install</code> 任一环节失败或缺少产物 JAR，脚本自动回退执行一次全量 <code>clean install</code>（全量 9 服务）。</td>
+          </tr>
+          <tr>
+            <td><strong>生产发布保底</strong></td>
+            <td><code>release/*</code> 分支、<code>pom.xml</code> 变更、源码删除/重命名、环境变量 <code>FORCE_FULL_BUILD=1</code> 均强制覆盖全部 9 个服务。</td>
+          </tr>
+          <tr>
+            <td><strong>依赖图防漂移</strong></td>
+            <td><code>plan_build.py</code> 每次构建时直接解析仓库实时 <code>pom.xml</code>，新增模块或调整依赖无需手改白名单。</td>
+          </tr>
+          <tr>
+            <td><strong>一键回滚</strong></td>
+            <td>原始 <code>build.sh</code> 与 <code>Dockerfile</code> 完整备份于构建机备份目录，异常时复制覆盖即还原旧链路。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const WF_MAX = 220;
+const WF_DATA = {
+  before_1535: {
+    desc: "2026-12-07 15:35 实测（旧版全量 9 服务，总耗时 216s）：单测已跳过，但 clean 重编 27 模块 + 9 次串行 Docker 制镜拖垮整体速度。",
+    rows: [
+      { label: "1. Git 拉取 + 上报", sub: "fetch/pull/lfs + 9次串行上报", start: 0, dur: 7, cls: "c-git" },
+      { label: "2. Maven clean package", sub: "冷启动 mvn -T 1C，biz-core 占 68s", start: 7, dur: 103, cls: "c-mvn" },
+      { label: "3. 9 镜像串行构建", sub: "cp 1.86GB + sleep 9s + 9次容器解压", start: 110, dur: 72, cls: "c-img" },
+      { label: "4. 9 镜像分2批推送", sub: "5+4 批处理，全部重推", start: 182, dur: 34, cls: "c-push" },
+      { label: "总耗时（实测）", sub: "15:35:01 → 15:38:39", start: 0, dur: 216, cls: "c-total-old" },
+    ]
+  },
+  before_0945: {
+    desc: "2026-12-07 09:45 实测（旧版全量 9 服务，总耗时 180s）：低负载时段 Maven 82s，但镜像串行制镜+推送仍稳定吃掉 ~90s。",
+    rows: [
+      { label: "1. Git 拉取 + 上报", sub: "fetch/pull/lfs + 9次串行上报", start: 0, dur: 8, cls: "c-git" },
+      { label: "2. Maven clean package", sub: "冷启动 mvn -T 1C，biz-core 占 52s", start: 8, dur: 82, cls: "c-mvn" },
+      { label: "3. 9 镜像串行构建", sub: "cp 1.86GB + sleep 9s + 9次容器解压", start: 90, dur: 62, cls: "c-img" },
+      { label: "4. 9 镜像分2批推送", sub: "5+4 批处理，全部重推", start: 152, dur: 28, cls: "c-push" },
+      { label: "总耗时（实测）", sub: "09:45:01 → 09:48:00", start: 0, dur: 180, cls: "c-total-old" },
+    ]
+  },
+  after_warm: {
+    desc: "2026-12-07 16:23 实测（新版全量 9 服务同提交热缓存，总耗时 29s）：复用 ~/.m2 依赖，三段式镜像总计仅 15s，较 216s 提速 7.4x。",
+    rows: [
+      { label: "1. Git + 规划 + 并发上报", sub: "plan_build.py + 并发 RUNNING 上报", start: 0, dur: 1, cls: "c-git" },
+      { label: "2. mvnd 增量重打包", sub: "mvnd -T 6 刷新 9 服务 git.json & repackage", start: 1, dur: 13, cls: "c-mvn" },
+      { label: "3. Phase A 并发解压", sub: "宿主机 4 路 layertools extract", start: 14, dur: 8, cls: "c-ext" },
+      { label: "4. Phase B 顺序秒级制镜", sub: "单阶段 COPY 命中缓存（0–1s/服务）", start: 22, dur: 4, cls: "c-img" },
+      { label: "5. Phase C 9 路并发推送", sub: "Layer already exists，仅推薄层", start: 26, dur: 3, cls: "c-push" },
+      { label: "总耗时（实测）", sub: "较 216s 下降 86.6%", start: 0, dur: 29, cls: "c-total-new" },
+    ]
+  },
+  after_dev_mfg: {
+    desc: "日常 dev 改动局部业务模块（如 domain-mfg，预估 ~35s）：跳过 biz-core 重编，仅编/打受影响的 svc-erp + svc-pda（2/9 服务）。",
+    rows: [
+      { label: "1. Git + 依赖图规划", sub: "命中 selective_incremental (2/9 服务)", start: 0, dur: 2, cls: "c-git" },
+      { label: "2. mvnd -pl 增量编译", sub: "domain-mfg + svc-erp + svc-pda", start: 2, dur: 21, cls: "c-mvn" },
+      { label: "3. Phase A 并发解压", sub: "2 个服务并行解压", start: 23, dur: 5, cls: "c-ext" },
+      { label: "4. Phase B 顺序制镜", sub: "2 个服务单阶段 COPY", start: 28, dur: 2, cls: "c-img" },
+      { label: "5. Phase C 并发推送", sub: "仅推送 2 个变动服务薄层", start: 30, dur: 5, cls: "c-push" },
+      { label: "总耗时（预估）", sub: "相比旧版 216s 节省 ~180s", start: 0, dur: 35, cls: "c-total-new" },
+    ]
+  },
+  after_core: {
+    desc: "改动核心公共库 biz-core（3,037 文件，预估 ~90s）：核心库仍需重编，但裁剪无关启动模块 + 三段式镜像仍比旧版快一倍以上。",
+    rows: [
+      { label: "1. Git + 依赖图规划", sub: "命中 biz-core 影响 8/9 服务", start: 0, dur: 2, cls: "c-git" },
+      { label: "2. mvnd -T 6 增量编译", sub: "biz-core (~48s) + 下游 8 服务并行", start: 2, dur: 65, cls: "c-mvn" },
+      { label: "3. Phase A 并发解压", sub: "8 个服务 4 路并发解压", start: 67, dur: 8, cls: "c-ext" },
+      { label: "4. Phase B 顺序制镜", sub: "8 个服务单阶段 COPY", start: 75, dur: 5, cls: "c-img" },
+      { label: "5. Phase C 并发推送", sub: "8 路并发推送变动薄层", start: 80, dur: 10, cls: "c-push" },
+      { label: "总耗时（预估）", sub: "相比旧版 216s 节省 ~125s", start: 0, dur: 90, cls: "c-total-new" },
+    ]
+  }
+};
+
+function renderWaterfall(key) {
+  const cfg = WF_DATA[key];
+  document.getElementById("wf-desc").textContent = cfg.desc;
+  const cont = document.getElementById("wf-container");
+  cont.innerHTML = cfg.rows.map(r => {
+    const left = (r.start / WF_MAX) * 100;
+    const width = Math.max((r.dur / WF_MAX) * 100, 3.2);
+    return `
+      <div class="wf-row">
+        <div class="wf-label">${r.label}<span class="wf-sub">${r.sub}</span></div>
+        <div class="wf-track">
+          <div class="wf-bar ${r.cls}" style="left:${left}%;width:${width}%;">${r.dur}s</div>
+        </div>
+        <div class="wf-time">${r.dur}s</div>
+      </div>
+    `;
+  }).join("");
+}
+
+const ALL_SVCS = [
+  { id: "svc-app", dep: "biz-core / web" },
+  { id: "svc-erp", dep: "biz-core / domain-mfg / custom" },
+  { id: "svc-iamp", dep: "biz-core / web" },
+  { id: "svc-data-processor", dep: "biz-core" },
+  { id: "svc-pda", dep: "biz-core / domain-mfg / web" },
+  { id: "svc-job-executor", dep: "biz-core / job" },
+  { id: "svc-msg-provider", dep: "biz-core" },
+  { id: "svc-admin", dep: "biz-core / web / job" },
+  { id: "svc-job-admin", dep: "独立调度后台（无 biz 依赖）" },
+];
+
+const SIM_DATA = {
+  mfg: {
+    mode: "selective_incremental", clean: false,
+    pl: "domain-mfg, svc-erp, svc-pda（3 模块，跳过 biz-core）",
+    hits: ["svc-erp", "svc-pda"],
+    note: "仅 domain-mfg 变动，传递依赖仅触达 ERP 与 PDA；其余 7 服务与 biz-core 零编译零推送。"
+  },
+  erp: {
+    mode: "selective_incremental", clean: false,
+    pl: "svc-erp（1 模块，跳过全部上游库）",
+    hits: ["svc-erp"],
+    note: "直接复用 ~/.m2 中已安装的 biz-core 与 domain-mfg，仅编译打包推送 1 个镜像。"
+  },
+  biz: {
+    mode: "selective_incremental", clean: false,
+    pl: "biz-core + 下游 8 个部署服务（跳过 3 个非部署模块与 svc-job-admin）",
+    hits: ["svc-app", "svc-erp", "svc-iamp", "svc-data-processor", "svc-pda", "svc-job-executor", "svc-msg-provider", "svc-admin"],
+    note: "公共库变更自动扇出全部 8 个依赖服务，仍裁剪掉不部署的启动模块与独立调度台。"
+  },
+  same_rel: {
+    mode: "same_commit_services", clean: false,
+    pl: "全量 9 个服务模块（复用已安装库，不重编 biz-core）",
+    hits: ALL_SVCS.map(s => s.id),
+    note: "刚推完 dev 紧接着合入 release/<date>（同 SHA），9 个服务只刷新 git.json 分支信息并重打包，实测 29s。"
+  },
+  test_only: {
+    mode: "same_commit_services", clean: false,
+    pl: "全量 9 个服务模块（忽略 src/test 与 docs）",
+    hits: ALL_SVCS.map(s => s.id),
+    note: "因 CI 跳过单测，测试与文档改动不触发库重编，仅刷新 9 服务 git.json 保持提交号一致。"
+  },
+  pom_del: {
+    mode: "full_clean", clean: true,
+    pl: "全量 Reactor（clean install）",
+    hits: ALL_SVCS.map(s => s.id),
+    note: "安全护栏生效：检测到 pom.xml 变更或生产源码删除/重命名，自动全量 clean 避免残留旧 .class。"
+  }
+};
+
+function renderSim(key) {
+  const s = SIM_DATA[key];
+  document.getElementById("sim-summary").innerHTML =
+    `<strong>规划模式：</strong><code>${s.mode}</code> &nbsp;|&nbsp; <strong>clean：</strong><code>${s.clean ? "true（全量清理）" : "false（增量复用）"}</code> &nbsp;|&nbsp; <strong>构建服务：</strong><strong>${s.hits.length}/9</strong><br>` +
+    `<strong>Maven 范围（-pl）：</strong>${s.pl}<br>` +
+    `<strong>说明：</strong>${s.note}`;
+  document.getElementById("sim-services").innerHTML = ALL_SVCS.map(item => {
+    const isHit = s.hits.includes(item.id);
+    return `<div class="svc-box ${isHit ? "hit" : ""}">
+      <div>${isHit ? "● 构建 & 推送" : "○ 跳过"} · ${item.id}</div>
+      <div class="svc-meta">${item.dep}</div>
+    </div>`;
+  }).join("");
+}
+
+// Wire up interactions
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+  });
+});
+
+document.querySelectorAll("[data-wf]").forEach(chip => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("[data-wf]").forEach(c => c.classList.remove("active"));
+    chip.classList.add("active");
+    renderWaterfall(chip.dataset.wf);
+  });
+});
+
+document.querySelectorAll(".step-item").forEach(item => {
+  item.addEventListener("click", () => {
+    document.querySelectorAll(".step-item").forEach(i => i.classList.remove("active"));
+    item.classList.add("active");
+  });
+});
+
+document.querySelectorAll("[data-sim]").forEach(chip => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("[data-sim]").forEach(c => c.classList.remove("active"));
+    chip.classList.add("active");
+    renderSim(chip.dataset.sim);
+  });
+});
+
+renderWaterfall("before_1535");
+renderSim("mfg");
+</script>
+</body>
+</html>
