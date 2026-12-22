@@ -1,0 +1,1582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>告别「报表三明治」与裸 PASS：改前 vs 改后三组交互对照</title>
+<script>if (window.self === window.top) document.documentElement.classList.add('is-standalone');</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+    background: var(--background, #f3f5f8);
+    color: var(--foreground, #0f172a);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .proto-shell { width: 100%; }
+  html.is-standalone body {
+    background: #eef2f6;
+    padding: clamp(16px, 3vw, 28px) clamp(14px, 4vw, 36px);
+  }
+  html.is-standalone .proto-shell {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  /* Scoped industrial light mockup palette (does NOT override Orca :root tokens) */
+  .stage-shell {
+    --s-canvas: #f3f5f8;
+    --s-paper: #ffffff;
+    --s-subtle: #f8fafc;
+    --s-border: #cbd5e1;
+    --s-line: #e2e8f0;
+    --s-ink: #0f172a;
+    --s-sub: #475569;
+    --s-muted: #64748b;
+    --s-blue: #2563eb;
+    --s-blue-deep: #1e40af;
+    --s-blue-soft: #eff6ff;
+    --s-amber: #d97706;
+    --s-amber-soft: #fffbeb;
+    --s-amber-line: #fcd34d;
+    --s-neutral-chip: #f1f5f9;
+    --s-ok-ink: #334155;
+    color: var(--s-ink);
+    background: var(--s-canvas);
+    border: 1px solid var(--s-border);
+    border-radius: 12px;
+    padding: clamp(12px, 2vw, 20px);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Top chrome */
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-bottom: 14px;
+  }
+  .brand-head { min-width: 0; }
+  .brand-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted-foreground, #64748b);
+    letter-spacing: 0.02em;
+  }
+  .brand-title {
+    margin: 2px 0 0;
+    font-size: clamp(17px, 2.2vw, 21px);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--foreground, #0f172a);
+  }
+
+  /* Segmented pills */
+  .seg-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    background: var(--muted, #e2e8f0);
+    padding: 3px;
+    border-radius: 9px;
+    gap: 2px;
+    border: 1px solid var(--border, #cbd5e1);
+  }
+  .seg-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground, #475569);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    font-family: inherit;
+  }
+  .seg-btn:hover { color: var(--foreground, #0f172a); }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--card, #ffffff);
+    color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  .seg-num {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--s-muted, #64748b);
+    font-variant-numeric: tabular-nums;
+  }
+  .seg-btn[aria-pressed="true"] .seg-num { color: #2563eb; }
+
+  /* Mode toggle strip inside stage */
+  .stage-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--s-line);
+  }
+  .compare-switch {
+    display: inline-flex;
+    background: #e2e8f0;
+    padding: 3px;
+    border-radius: 9px;
+    gap: 2px;
+  }
+  .cmp-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: inherit;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+  .cmp-btn[aria-pressed="true"].is-before {
+    background: #ffffff;
+    color: #92400e;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.09);
+  }
+  .cmp-btn[aria-pressed="true"].is-after {
+    background: #1e40af;
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(30, 64, 175, 0.25);
+  }
+  .cmp-btn[aria-pressed="true"].is-both {
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.09);
+  }
+
+  .stage-subctrl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .mini-pill {
+    display: inline-flex;
+    background: #e2e8f0;
+    padding: 2px;
+    border-radius: 7px;
+    gap: 2px;
+  }
+  .mini-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .mini-btn[aria-pressed="true"] {
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+
+  .action-btn {
+    appearance: none;
+    border: 1px solid var(--s-blue-deep);
+    background: var(--s-blue);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: inherit;
+    white-space: nowrap;
+    transition: background-color 140ms ease;
+  }
+  .action-btn:hover { background: var(--s-blue-deep); }
+  .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .ghost-btn {
+    appearance: none;
+    border: 1px solid var(--s-border);
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .ghost-btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+  .ghost-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Scene views */
+  .scene-panel { display: none; }
+  .scene-panel.is-active { display: block; }
+
+  /* Dual or single layout */
+  .dual-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .dual-grid.is-both {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .pane {
+    background: var(--s-paper);
+    border: 1px solid var(--s-border);
+    border-radius: 10px;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--s-subtle);
+    border-bottom: 1px solid var(--s-line);
+  }
+  .pane-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--s-ink);
+  }
+  .tag-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .tag-before { background: var(--s-amber-soft); color: #92400e; border: 1px solid var(--s-amber-line); }
+  .tag-after { background: var(--s-blue-soft); color: var(--s-blue-deep); border: 1px solid #bfdbfe; }
+  .tag-neutral { background: var(--s-neutral-chip); color: #475569; border: 1px solid #e2e8f0; }
+  .pane-body { padding: 14px; }
+
+  .pain-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--s-line);
+    font-size: 12px;
+    color: #92400e;
+  }
+  .pain-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+  }
+
+  /* Scene 1: Before Report Sandwich replica */
+  .old-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .old-kpi {
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 7px 8px;
+    background: #f8fafc;
+  }
+  .old-kpi-l { font-size: 10px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .old-kpi-v { font-size: 15px; font-weight: 700; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .old-chip-storm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .noisy-chip {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .noisy-chip.c1 { background: #dcfce7; border-color: #86efac; color: #166534; }
+  .noisy-chip.c2 { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+  .noisy-chip.c3 { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
+  .noisy-chip.c4 { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
+  .noisy-chip.c5 { background: #f3e8ff; border-color: #d8b4fe; color: #6b21a8; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .old-table {
+    width: 100%;
+    min-width: 440px;
+    border-collapse: collapse;
+    font-size: 11px;
+    color: #334155;
+  }
+  .old-table th, .old-table td {
+    border: 1px solid #e2e8f0;
+    padding: 5px 6px;
+    text-align: left;
+  }
+  .old-table th { background: #f1f5f9; font-weight: 600; color: #475569; }
+  .old-table code { font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace); font-size: 10px; color: #475569; }
+  .old-footer-ask {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #64748b;
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 8px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 6px;
+  }
+
+  /* Scene 1: After Magazine Decision Brief */
+  .mag-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--s-blue);
+    letter-spacing: 0.06em;
+    margin-bottom: 4px;
+  }
+  .mag-headline {
+    margin: 0 0 12px;
+    font-size: 18px;
+    line-height: 1.35;
+    font-weight: 700;
+    color: var(--s-ink);
+  }
+  .check-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    background: var(--s-subtle);
+    border-radius: 8px;
+    border: 1px solid var(--s-line);
+    margin-bottom: 12px;
+  }
+  .check-col-t {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--s-muted);
+    margin-bottom: 4px;
+  }
+  .check-col-b { font-size: 13px; color: var(--s-ink); line-height: 1.45; }
+  .assume-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--s-line);
+    border-left: 3px solid var(--s-amber);
+    border-radius: 8px;
+    background: #ffffff;
+    margin-bottom: 10px;
+  }
+  .assume-text { font-size: 13px; color: var(--s-ink); flex: 1 1 200px; }
+  .assume-btns { display: inline-flex; gap: 4px; }
+  .ab-btn {
+    appearance: none;
+    border: 1px solid var(--s-border);
+    background: #ffffff;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .ab-btn[aria-pressed="true"] {
+    background: var(--s-blue);
+    border-color: var(--s-blue-deep);
+    color: #ffffff;
+  }
+  .ab-btn[data-val="tweak"][aria-pressed="true"] {
+    background: var(--s-amber);
+    border-color: #b45309;
+    color: #ffffff;
+  }
+  .ab-btn[data-val="skip"][aria-pressed="true"] {
+    background: #334155;
+    border-color: #0f172a;
+    color: #ffffff;
+  }
+  .synth-feedback {
+    font-size: 12px;
+    color: var(--s-sub);
+    background: var(--s-blue-soft);
+    border: 1px solid #bfdbfe;
+    border-radius: 7px;
+    padding: 7px 10px;
+    margin-bottom: 10px;
+  }
+  .mag-details {
+    font-size: 12px;
+    color: var(--s-sub);
+    border-top: 1px solid var(--s-line);
+    padding-top: 8px;
+  }
+  .mag-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--s-muted);
+    user-select: none;
+  }
+  .mag-details pre {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    background: #f8fafc;
+    border: 1px solid var(--s-line);
+    border-radius: 6px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+    font-size: 11px;
+    overflow-x: auto;
+    color: #334155;
+  }
+
+  /* Scene 2: Before simultaneous jump */
+  .flash-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .flash-box {
+    border: 1px solid var(--s-border);
+    border-radius: 8px;
+    padding: 12px;
+    background: #f8fafc;
+    transition: background-color 180ms ease, border-color 180ms ease;
+  }
+  .flash-box.is-jumped {
+    background: #fffbeb;
+    border-color: #f59e0b;
+  }
+  .flash-t { font-size: 12px; color: var(--s-muted); font-weight: 600; }
+  .flash-v { font-size: 20px; font-weight: 700; color: var(--s-ink); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .flash-note { font-size: 11px; color: #92400e; margin-top: 2px; min-height: 16px; }
+
+  /* Spotlight SVG stage */
+  .svg-frame {
+    background: #f8fafc;
+    border: 1px solid var(--s-line);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .svg-frame svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    font-family: inherit;
+  }
+  .spot-rect {
+    transition: x 240ms cubic-bezier(.22,1,.36,1), y 240ms cubic-bezier(.22,1,.36,1), width 240ms cubic-bezier(.22,1,.36,1), height 240ms cubic-bezier(.22,1,.36,1);
+  }
+  .spot-rect.no-anim { transition: none; }
+
+  /* Fixed-height bottom dock (zero CLS, zero occlusion) */
+  .dock {
+    margin-top: 10px;
+    min-height: 82px;
+    padding: 10px 14px;
+    background: #ffffff;
+    border: 1px solid var(--s-border);
+    border-radius: 9px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+  }
+  .dock-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 280px;
+    min-width: 0;
+  }
+  .dock-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .dock-step {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--s-blue-deep);
+    font-variant-numeric: tabular-nums;
+  }
+  .dots { display: inline-flex; gap: 5px; align-items: center; }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #cbd5e1;
+  }
+  .dot.is-done { background: #93c5fd; }
+  .dot.is-cur { background: var(--s-blue); width: 18px; }
+  .delta-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--s-blue-soft);
+    color: var(--s-blue-deep);
+    border: 1px solid #bfdbfe;
+    font-variant-numeric: tabular-nums;
+  }
+  .dock-msg {
+    font-size: 13px;
+    color: var(--s-ink);
+    line-height: 1.4;
+  }
+  .dock-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Scene 3: Before bare PASS terminal */
+  .bare-pass-box {
+    background: #f8fafc;
+    border: 1px solid var(--s-border);
+    border-radius: 8px;
+    padding: 14px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+    font-size: 13px;
+    line-height: 1.75;
+    color: #1e293b;
+  }
+  .blind-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .blind-card {
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    padding: 10px;
+    background: #fffbeb;
+    font-size: 12px;
+    color: #92400e;
+  }
+  .blind-card strong { display: block; margin-bottom: 3px; font-size: 12px; }
+
+  /* Honest disclosure bar */
+  .disclosure-bar {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    color: #78350f;
+    line-height: 1.45;
+  }
+  .disclosure-bar strong { color: #92400e; }
+
+  /* Utility */
+  .inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .hint-line { font-size: 12px; color: var(--s-muted); }
+
+  /* Responsive breakpoints */
+  @media (max-width: 900px) {
+    .dual-grid.is-both { grid-template-columns: minmax(0, 1fr); }
+    .old-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .blind-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .check-grid { grid-template-columns: minmax(0, 1fr); }
+    .flash-grid { grid-template-columns: minmax(0, 1fr); }
+    .seg-btn { padding: 6px 9px; font-size: 12px; }
+    .cmp-btn { padding: 6px 10px; font-size: 12px; }
+    .dock { min-height: 96px; }
+    .dock-btns { width: 100%; justify-content: flex-end; }
+  }
+</style>
+</head>
+<body>
+<div class="proto-shell">
+  <div class="top-bar">
+    <div class="brand-head">
+      <div class="brand-kicker">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>
+        8 个 AI Bot 评审与验收改造实景对照（已脱敏示例）
+      </div>
+      <h1 class="brand-title">改前长什么样 ⇄ 改后长什么样</h1>
+    </div>
+
+    <div class="seg-group" role="tablist" aria-label="切换改造场景">
+      <button class="seg-btn" type="button" data-scene="review" aria-pressed="true">
+        <span class="seg-num">01</span>方案评审
+      </button>
+      <button class="seg-btn" type="button" data-scene="spotlight" aria-pressed="false">
+        <span class="seg-num">02</span>复杂逻辑演示
+      </button>
+      <button class="seg-btn" type="button" data-scene="qa" aria-pressed="false">
+        <span class="seg-num">03</span>QA 独立验收
+      </button>
+    </div>
+  </div>
+
+  <div class="stage-shell">
+    <div class="stage-toolbar">
+      <div class="compare-switch" role="group" aria-label="切换改前改后">
+        <button class="cmp-btn is-before" type="button" data-cmp="before" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>
+          改前（旧样子）
+        </button>
+        <button class="cmp-btn is-after" type="button" data-cmp="after" aria-pressed="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+          改后（新范式）
+        </button>
+        <button class="cmp-btn is-both" type="button" data-cmp="both" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+          并排看
+        </button>
+      </div>
+
+      <div class="stage-subctrl" id="subctrl-spotlight" style="display:none;">
+        <div class="mini-pill" role="group" aria-label="聚光灯速度">
+          <button class="mini-btn" type="button" data-speed="step" aria-pressed="true">1 步 1 步讲</button>
+          <button class="mini-btn" type="button" data-speed="fast" aria-pressed="false">直接快玩</button>
+        </div>
+        <button class="action-btn" type="button" id="btn-run-report">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          模拟报工倒冲
+        </button>
+        <button class="ghost-btn" type="button" id="btn-reset-spot">重置</button>
+      </div>
+
+      <div class="stage-subctrl" id="subctrl-qa" style="display:none;">
+        <div class="mini-pill" role="group" aria-label="切换验收用例">
+          <button class="mini-btn" type="button" data-case="legacy" aria-pressed="true">用例 1：老客户零回归</button>
+          <button class="mini-btn" type="button" data-case="scrap" aria-pressed="false">用例 2：高危事后补废</button>
+        </div>
+        <div class="mini-pill" role="group" aria-label="QA 视图模式">
+          <button class="mini-btn" type="button" data-qamode="step" aria-pressed="true">聚光灯步进</button>
+          <button class="mini-btn" type="button" data-qamode="all" aria-pressed="false">全亮总览</button>
+        </div>
+      </div>
+
+      <div class="stage-subctrl" id="subctrl-review">
+        <span class="hint-line">可点左侧「改前」体验晕字现场，点「改后」核对假设</span>
+      </div>
+    </div>
+
+    <!-- SCENE 01: Review -->
+    <section class="scene-panel is-active" id="scene-review" aria-label="方案评审改前改后对照">
+      <div class="dual-grid" id="grid-review">
+        <article class="pane pane-before">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+              旧版：后台「报表三明治」
+            </span>
+            <span class="tag-badge tag-before">改前 · 晕字重灾区</span>
+          </div>
+          <div class="pane-body">
+            <div class="old-kpi-row">
+              <div class="old-kpi"><div class="old-kpi-l">任务总数</div><div class="old-kpi-v">14</div></div>
+              <div class="old-kpi"><div class="old-kpi-l">待确认项</div><div class="old-kpi-v">3</div></div>
+              <div class="old-kpi"><div class="old-kpi-l">脚本覆盖</div><div class="old-kpi-v">92%</div></div>
+              <div class="old-kpi"><div class="old-kpi-l">日志延迟</div><div class="old-kpi-v">1.4s</div></div>
+            </div>
+            <div class="old-chip-storm" aria-label="高饱和标签堆叠示例">
+              <span class="noisy-chip c1">运行中</span>
+              <span class="noisy-chip c2">高风险</span>
+              <span class="noisy-chip c3">待拍板</span>
+              <span class="noisy-chip c4">已同步</span>
+              <span class="noisy-chip c5">实验池</span>
+              <span class="noisy-chip c1">已通过</span>
+              <span class="noisy-chip c3">低余量</span>
+              <span class="noisy-chip c4">远端节点</span>
+              <span class="noisy-chip c2">需复核</span>
+            </div>
+            <div class="table-wrap">
+              <table class="old-table">
+                <thead>
+                  <tr><th>模块键名</th><th>配置路径</th><th>状态码</th><th>负责人</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>morning_brief_v1</code></td><td><code>~/.orca/bots/demo/state/config.json</code></td><td>PENDING_REVIEW</td><td>owner</td></tr>
+                  <tr><td><code>pool_ttl_guard</code></td><td><code>skills/demo/scripts/pool_mgr.py</code></td><td>ACTIVE_OK</td><td>bot</td></tr>
+                  <tr><td><code>ui_token_rule</code></td><td><code>refs/ui-pref-v3.md#sec-8</code></td><td>NEEDS_CHECK</td><td>owner</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="old-footer-ask">
+              <span>请切到第 3 个页签最底部查看待拍板问题…</span>
+              <span>按钮藏在最底</span>
+            </div>
+            <div class="pain-strip">
+              <span class="pain-item">无视觉主角，4 卡 + 9 胶囊 + 宽表抢眼球</span>
+              <span class="pain-item">文件路径和字段名糊在首屏</span>
+              <span class="pain-item">没摊开 AI 的理解，跑偏要翻到最后才发现</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="pane pane-after">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1e40af" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="15" r="3"/></svg>
+              新版：杂志决策简报 + 首屏核对条
+            </span>
+            <span class="tag-badge tag-after">改后 · 5 秒拍板</span>
+          </div>
+          <div class="pane-body">
+            <div class="mag-kicker">01 · 今日唯一待定</div>
+            <h2 class="mag-headline">晨报改为杂志排版，并把 Chrome 重读过的文章自动标出来</h2>
+
+            <div class="check-grid">
+              <div>
+                <div class="check-col-t">我理解你要的终态（对吗？）</div>
+                <div class="check-col-b">开屏只看结论和 1 条行动微调，重读过的收藏直接提示出池腾槽位。</div>
+              </div>
+              <div>
+                <div class="check-col-t">我帮你划死的边界</div>
+                <div class="check-col-b">不碰业务代码仓，不读加密数据库，路径和原始数据收进底部抽屉。</div>
+              </div>
+            </div>
+
+            <div class="assume-card">
+              <div class="assume-text">不确定项：重读 <strong>2 次以上</strong>即提示消化出池，而不直接自动移除？</div>
+              <div class="assume-btns" role="group" aria-label="假设核对">
+                <button class="ab-btn" type="button" data-val="agree" aria-pressed="true">同意</button>
+                <button class="ab-btn" type="button" data-val="tweak" aria-pressed="false">微调</button>
+                <button class="ab-btn" type="button" data-val="skip" aria-pressed="false">不做</button>
+              </div>
+            </div>
+            <div class="synth-feedback" id="synth-feedback">当前反馈：同意该假设，保留「提示主人一键消化」的稳妥边界。</div>
+
+            <details class="mag-details">
+              <summary>展开技术明细（配置键、路径与单测命令）</summary>
+              <pre>state_file: skills/dream-inbox-collector/state/collections-pool.json
+trigger: reread_detected = (visit_count > prev_visits)
+verify: pytest test_collections_pool.py (4/4 PASS)</pre>
+            </details>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SCENE 02: Spotlight -->
+    <section class="scene-panel" id="scene-spotlight" aria-label="复杂逻辑演示改前改后对照">
+      <div class="dual-grid" id="grid-spotlight">
+        <article class="pane pane-before">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              旧版：点一下，4 处数值同帧跳变
+            </span>
+            <span class="tag-badge tag-before">改前 · 视线跟丢</span>
+          </div>
+          <div class="pane-body">
+            <div class="inline-row" style="justify-content:space-between;">
+              <span class="hint-line">点击右侧按钮试试，所有数字会在同一瞬间全改完</span>
+              <div class="inline-row">
+                <button class="ghost-btn" type="button" id="btn-old-flash">旧版触发报工</button>
+                <button class="ghost-btn" type="button" id="btn-old-reset">复原</button>
+              </div>
+            </div>
+            <div class="flash-grid" id="flash-grid">
+              <div class="flash-box">
+                <div class="flash-t">报工审核单</div>
+                <div class="flash-v" id="old-v1">待审核</div>
+                <div class="flash-note" id="old-n1"></div>
+              </div>
+              <div class="flash-box">
+                <div class="flash-t">线边仓货架库存</div>
+                <div class="flash-v" id="old-v2">50 件</div>
+                <div class="flash-note" id="old-n2"></div>
+              </div>
+              <div class="flash-box">
+                <div class="flash-t">日结聚池数量</div>
+                <div class="flash-v" id="old-v3">0 件</div>
+                <div class="flash-note" id="old-n3"></div>
+              </div>
+              <div class="flash-box">
+                <div class="flash-t">工人计件工资基数</div>
+                <div class="flash-v" id="old-v4">10 件</div>
+                <div class="flash-note" id="old-n4"></div>
+              </div>
+            </div>
+            <div class="pain-strip">
+              <span class="pain-item">不知道哪步先触发、哪步只是护盾拦住</span>
+              <span class="pain-item">想回看第 2 步只能整页重置重来</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="pane pane-after">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1e40af" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/></svg>
+              新版：SVG Mask 聚光灯 1 步 1 步讲
+            </span>
+            <span class="tag-badge tag-after">改后 · 零遮挡回看</span>
+          </div>
+          <div class="pane-body">
+            <div class="svg-frame">
+              <svg id="spot-svg" viewBox="0 0 760 220" role="img" aria-label="报工倒冲四步聚光灯交互舞台">
+                <defs>
+                  <mask id="spot-mask">
+                    <rect x="0" y="0" width="760" height="220" fill="#ffffff"/>
+                    <rect id="spot-hole" class="spot-rect" x="0" y="0" width="0" height="0" rx="12" fill="#000000"/>
+                  </mask>
+                </defs>
+
+                <!-- Background base -->
+                <rect x="0" y="0" width="760" height="220" fill="#f8fafc"/>
+
+                <!-- Connector arrows -->
+                <path d="M182 110 L202 110" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+                <path d="M196 105 L203 110 L196 115" fill="none" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M366 110 L386 110" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+                <path d="M380 105 L387 110 L380 115" fill="none" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M550 110 L570 110" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+                <path d="M564 105 L571 110 L564 115" fill="none" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+                <!-- Box 1: Report Audit -->
+                <g id="node-1">
+                  <rect x="18" y="42" width="164" height="136" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="34" y="70" font-size="12" font-weight="700" fill="#64748b">① 报工审核</text>
+                  <text id="s-n1-val" x="34" y="114" font-size="22" font-weight="700" fill="#0f172a">待审核</text>
+                  <text id="s-n1-sub" x="34" y="142" font-size="12" fill="#475569">工单：DEMO-01</text>
+                  <text id="s-n1-tag" x="34" y="162" font-size="11" fill="#64748b">本次倒冲 22 件</text>
+                </g>
+
+                <!-- Box 2: Shelf Stock -->
+                <g id="node-2">
+                  <rect x="202" y="42" width="164" height="136" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="218" y="70" font-size="12" font-weight="700" fill="#64748b">② 货架库存</text>
+                  <text id="s-n2-val" x="218" y="114" font-size="24" font-weight="700" fill="#0f172a">50 件</text>
+                  <rect x="218" y="130" width="132" height="10" rx="5" fill="#e2e8f0"/>
+                  <rect id="s-n2-bar" x="218" y="130" width="132" height="10" rx="5" fill="#2563eb"/>
+                  <text id="s-n2-tag" x="218" y="162" font-size="11" fill="#64748b">扣减前基线库存</text>
+                </g>
+
+                <!-- Box 3: Daily Pool -->
+                <g id="node-3">
+                  <rect x="386" y="42" width="164" height="136" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="402" y="70" font-size="12" font-weight="700" fill="#64748b">③ 日结聚池</text>
+                  <text id="s-n3-val" x="402" y="114" font-size="24" font-weight="700" fill="#0f172a">0 件</text>
+                  <text id="s-n3-sub" x="402" y="142" font-size="12" fill="#475569">按日锁行汇总</text>
+                  <text id="s-n3-tag" x="402" y="162" font-size="11" fill="#64748b">等待审核入池</text>
+                </g>
+
+                <!-- Box 4: Guard Shield -->
+                <g id="node-4">
+                  <rect x="570" y="42" width="172" height="136" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="586" y="70" font-size="12" font-weight="700" fill="#64748b">④ 防双扣护盾</text>
+                  <text id="s-n4-val" x="586" y="114" font-size="22" font-weight="700" fill="#0f172a">稳住 10 件</text>
+                  <text id="s-n4-sub" x="586" y="142" font-size="12" fill="#475569">计件工资基数</text>
+                  <text id="s-n4-tag" x="586" y="162" font-size="11" fill="#64748b">原材耗用不重复扣</text>
+                </g>
+
+                <!-- Dim overlay with cutout mask -->
+                <rect id="spot-dim" x="0" y="0" width="760" height="220" fill="rgba(15,23,42,0.44)" mask="url(#spot-mask)" style="display:none;pointer-events:none;"/>
+                <!-- Highlight ring + step badge -->
+                <rect id="spot-ring" class="spot-rect" x="0" y="0" width="0" height="0" rx="12" fill="none" stroke="#2563eb" stroke-width="2.5" style="display:none;pointer-events:none;"/>
+                <g id="spot-badge" style="display:none;pointer-events:none;">
+                  <rect id="spot-badge-bg" x="18" y="14" width="64" height="22" rx="11" fill="#1e40af"/>
+                  <text id="spot-badge-tx" x="50" y="29" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">第 1 步</text>
+                </g>
+              </svg>
+            </div>
+
+            <div class="dock" id="spot-dock" aria-live="polite">
+              <div class="dock-info">
+                <div class="dock-top">
+                  <span class="dock-step" id="spot-step-label">就绪 · 共 4 步</span>
+                  <span class="dots" id="spot-dots">
+                    <span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                  </span>
+                  <span class="delta-pill" id="spot-delta">基线态</span>
+                </div>
+                <div class="dock-msg" id="spot-msg">点上方「模拟报工倒冲」，暗幕只照亮当前变化的 1 个区域（支持空格 / 方向键）。</div>
+              </div>
+              <div class="dock-btns">
+                <button class="ghost-btn" type="button" id="spot-prev" disabled>← 上一步</button>
+                <button class="action-btn" type="button" id="spot-next" disabled>下一步 →</button>
+                <button class="ghost-btn" type="button" id="spot-skip" disabled>跳过剩余</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- SCENE 03: QA Evidence Theater -->
+    <section class="scene-panel" id="scene-qa" aria-label="QA 独立验收改前改后对照">
+      <div class="dual-grid" id="grid-qa">
+        <article class="pane pane-before">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              旧版：干巴巴 4 行「全绿 PASS」
+            </span>
+            <span class="tag-badge tag-before">改前 · 审查黑盒</span>
+          </div>
+          <div class="pane-body">
+            <div class="bare-pass-box">
+              <div>QA 验收结论：PASS</div>
+              <div>- 后端单测：81 / 81 通过</div>
+              <div>- 前端单测：35 / 35 通过</div>
+              <div>- 结论：无阻断问题，可以发生产。</div>
+            </div>
+            <div class="blind-grid">
+              <div class="blind-card"><strong>盲区 1：真单据在哪？</strong>看不出测了哪张老单或新单，动没动库存全靠猜。</div>
+              <div class="blind-card"><strong>盲区 2：高危边界挡住了吗？</strong>事后补废有没有重扣原材或重算计件工资？</div>
+              <div class="blind-card"><strong>盲区 3：哪些其实没测到？</strong>环境挂了图形验证码，线上写接口到底点没点？</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="pane pane-after">
+          <div class="pane-head">
+            <span class="pane-label">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1e40af" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+              新版：固定六区 QA 验收实证剧场
+            </span>
+            <span class="tag-badge tag-after">改后 · 证据可追</span>
+          </div>
+          <div class="pane-body">
+            <div class="svg-frame">
+              <svg id="qa-svg" viewBox="0 0 780 286" role="img" aria-label="QA 六区验收实证剧场">
+                <defs>
+                  <mask id="qa-mask">
+                    <rect x="0" y="0" width="780" height="286" fill="#ffffff"/>
+                    <rect id="qa-hole" class="spot-rect" x="0" y="0" width="0" height="0" rx="10" fill="#000000"/>
+                  </mask>
+                </defs>
+                <rect x="0" y="0" width="780" height="286" fill="#f8fafc"/>
+
+                <!-- Column headers -->
+                <text x="136" y="24" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">左列 · 入口与方式</text>
+                <text x="390" y="24" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">中列 · 流转与护盾</text>
+                <text x="644" y="24" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">右列 · 结果与真证据</text>
+
+                <!-- Flow connectors -->
+                <path d="M254 94 L272 94" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+                <path d="M266 89 L273 94 L266 99" fill="none" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M508 94 L526 94" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round"/>
+                <path d="M520 89 L527 94 L520 99" fill="none" stroke="#94a3b8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+                <!-- Zone 1: Entry -->
+                <g>
+                  <rect x="18" y="38" width="236" height="112" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="34" y="62" font-size="11" font-weight="700" fill="#1e40af">① 操作入口</text>
+                  <text id="qa-z1-t" x="34" y="88" font-size="15" font-weight="700" fill="#0f172a">老租户报工审核</text>
+                  <text id="qa-z1-l1" x="34" y="112" font-size="12" fill="#475569">单号：REPORT-DEMO-01</text>
+                  <text id="qa-z1-l2" x="34" y="132" font-size="12" fill="#64748b">默认关闭日结聚池开关</text>
+                </g>
+
+                <!-- Zone 2: How verified -->
+                <g>
+                  <rect x="18" y="162" width="236" height="106" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="34" y="186" font-size="11" font-weight="700" fill="#64748b">怎么验的（方式）</text>
+                  <text id="qa-z2-t" x="34" y="212" font-size="14" font-weight="700" fill="#0f172a">DEV 实库三点对账</text>
+                  <text id="qa-z2-l1" x="34" y="236" font-size="12" fill="#475569">核对报工 / 耗用 / 出库三表</text>
+                  <text id="qa-z2-l2" x="34" y="254" font-size="11" fill="#64748b">无绕过验证码写接口操作</text>
+                </g>
+
+                <!-- Zone 3: Engine flow -->
+                <g>
+                  <rect x="272" y="38" width="236" height="112" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="288" y="62" font-size="11" font-weight="700" fill="#1e40af">② 引擎数据流转</text>
+                  <text id="qa-z3-t" x="288" y="88" font-size="15" font-weight="700" fill="#0f172a">3 行耗用实时打标</text>
+                  <text id="qa-z3-l1" x="288" y="112" font-size="12" fill="#475569">状态：SETTLED_AUTO</text>
+                  <text id="qa-z3-l2" x="288" y="132" font-size="12" fill="#64748b">走 1:1 旧扣减主路径</text>
+                </g>
+
+                <!-- Zone 4: Shield -->
+                <g>
+                  <rect x="272" y="162" width="236" height="106" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="288" y="186" font-size="11" font-weight="700" fill="#b45309">防坑护盾</text>
+                  <text id="qa-z4-t" x="288" y="212" font-size="14" font-weight="700" fill="#0f172a">老开关零回归隔离</text>
+                  <text id="qa-z4-l1" x="288" y="236" font-size="12" fill="#475569">不误落入日结聚池队列</text>
+                  <text id="qa-z4-l2" x="288" y="254" font-size="11" fill="#64748b">事务行锁防并发重复入账</text>
+                </g>
+
+                <!-- Zone 5: ERP doc result -->
+                <g>
+                  <rect x="526" y="38" width="236" height="112" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="542" y="62" font-size="11" font-weight="700" fill="#1e40af">③ ERP 单据结果</text>
+                  <text id="qa-z5-t" x="542" y="88" font-size="15" font-weight="700" fill="#0f172a">自动过账出库凭证</text>
+                  <text id="qa-z5-l1" x="542" y="112" font-size="12" fill="#475569">单号：OUT-DEMO-01</text>
+                  <text id="qa-z5-l2" x="542" y="132" font-size="12" fill="#64748b">未产生额外草稿或红字单</text>
+                </g>
+
+                <!-- Zone 6: Real evidence -->
+                <g>
+                  <rect x="526" y="162" width="236" height="106" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.25"/>
+                  <text x="542" y="186" font-size="11" font-weight="700" fill="#1e40af">④ QA 实测真证据</text>
+                  <text id="qa-z6-t" x="542" y="212" font-size="14" font-weight="700" fill="#0f172a">三点对账 100% 一致</text>
+                  <text id="qa-z6-l1" x="542" y="236" font-size="12" fill="#475569">120 / 120 事务单测通过</text>
+                  <text id="qa-z6-l2" x="542" y="254" font-size="11" fill="#64748b">测试环境日志 0 报错</text>
+                </g>
+
+                <!-- Spotlight overlay -->
+                <rect id="qa-dim" x="0" y="0" width="780" height="286" fill="rgba(15,23,42,0.42)" mask="url(#qa-mask)" style="pointer-events:none;"/>
+                <rect id="qa-ring" class="spot-rect" x="0" y="0" width="0" height="0" rx="10" fill="none" stroke="#2563eb" stroke-width="2.5" style="pointer-events:none;"/>
+                <g id="qa-badge" style="pointer-events:none;">
+                  <rect id="qa-badge-bg" x="18" y="14" width="66" height="22" rx="11" fill="#1e40af"/>
+                  <text id="qa-badge-tx" x="51" y="29" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">第 1 步</text>
+                </g>
+              </svg>
+            </div>
+
+            <div class="dock" id="qa-dock" aria-live="polite">
+              <div class="dock-info">
+                <div class="dock-top">
+                  <span class="dock-step" id="qa-step-label">第 1 / 4 步</span>
+                  <span class="dots" id="qa-dots"></span>
+                  <span class="delta-pill" id="qa-delta">入口核对</span>
+                </div>
+                <div class="dock-msg" id="qa-msg"></div>
+              </div>
+              <div class="dock-btns">
+                <button class="ghost-btn" type="button" id="qa-prev">← 上一步</button>
+                <button class="action-btn" type="button" id="qa-next">下一步 →</button>
+              </div>
+            </div>
+
+            <div class="disclosure-bar" role="note">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;margin-top:2px;" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>
+              <div><strong>诚实边界披露：</strong>本例已脱敏展示；真实 QA 执行了 <strong>13 张</strong> <code>dist/</code> 多视口实拍、<strong>120 / 120</strong> 事务单测与既有真单三点对账（日志 0 报错）。因测试环境登录页启用图形验证码，未绕过验证码在线上造新写单。</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var state = {
+    scene: 'review',
+    cmp: 'after',
+    spotSpeed: 'step',
+    spotStep: 0, // 0 = idle, 1..4 = active spotlight steps
+    spotHistory: [],
+    qaCase: 'legacy',
+    qaMode: 'step',
+    qaStep: 1
+  };
+
+  var spotSteps = [
+    {
+      box: [18, 42, 164, 136],
+      badge: '第 1 步',
+      delta: '待审核 → 已通过',
+      msg: '主管点过审核后，报工单 DEMO-01 状态切为已通过，准备触发倒冲。',
+      apply: function () {
+        setTxt('s-n1-val', '已通过');
+        setTxt('s-n1-tag', '已触发倒冲事件');
+      }
+    },
+    {
+      box: [202, 42, 164, 136],
+      badge: '第 2 步',
+      delta: '库存 50 → 28',
+      msg: '线边仓按实际报工量扣减 22 件，剩余库存滑落至 28 件。',
+      apply: function () {
+        setTxt('s-n2-val', '28 件');
+        setTxt('s-n2-tag', '本次扣减 22 件');
+        var bar = document.getElementById('s-n2-bar');
+        if (bar) bar.setAttribute('width', '74');
+      }
+    },
+    {
+      box: [386, 42, 164, 136],
+      badge: '第 3 步',
+      delta: '聚池 0 → 22',
+      msg: '日结引擎锁行把 22 件先攒进聚池，待日末统一核对过账。',
+      apply: function () {
+        setTxt('s-n3-val', '22 件');
+        setTxt('s-n3-tag', '已落溯源明细');
+      }
+    },
+    {
+      box: [570, 42, 172, 136],
+      badge: '第 4 步',
+      delta: '工资 10 → 10',
+      msg: '防双扣护盾拦住重复计薪与重复扣料，工人计件基数稳住 10 件。',
+      apply: function () {
+        setTxt('s-n4-val', '稳住 10 件');
+        setTxt('s-n4-tag', '护盾校验通过');
+      }
+    }
+  ];
+
+  var qaCases = {
+    legacy: {
+      z1: ['老租户报工审核', '单号：REPORT-DEMO-01', '默认关闭日结聚池开关'],
+      z2: ['DEV 实库三点对账', '核对报工 / 耗用 / 出库三表', '无绕过验证码写接口操作'],
+      z3: ['3 行耗用实时打标', '状态：SETTLED_AUTO', '走 1:1 旧扣减主路径'],
+      z4: ['老开关零回归隔离', '不误落入日结聚池队列', '事务行锁防并发重复入账'],
+      z5: ['自动过账出库凭证', '单号：OUT-DEMO-01', '未产生额外草稿或红字单'],
+      z6: ['三点对账 100% 一致', '120 / 120 事务单测通过', '测试环境日志 0 报错'],
+      steps: [
+        { box: [18, 38, 236, 230], badge: '第 1 步', delta: '入口与方式', msg: '先看左列：老租户报工 REPORT-DEMO-01 未开日结开关，通过实库三点对账核验。' },
+        { box: [272, 38, 236, 112], badge: '第 2 步', delta: '3 行 SETTLED_AUTO', msg: '引擎按旧路径实时把 3 行半成品耗用打标 SETTLED_AUTO，未进新聚池。' },
+        { box: [272, 162, 236, 106], badge: '第 3 步', delta: '隔离护盾 PASS', msg: '开关隔离与行锁护盾生效，老租户零回归、不串入新日结队列。' },
+        { box: [526, 38, 236, 230], badge: '第 4 步', delta: 'OUT-DEMO-01 对齐', msg: '自动过账 OUT-DEMO-01 与三表严丝合缝，120/120 事务单测全过、日志 0 报错。' }
+      ]
+    },
+    scrap: {
+      z1: ['已入库良品补废', '场景：客户 A 抽检坏品', '原地发起「事后补废」'],
+      z2: ['真事务单测 + 对账', '63 项报废及计件单测', '真实 dist/ 5 张视口实拍'],
+      z3: ['先扣未入库 WIP', '超额自动出报废出库单', '写统一废品台账溯源'],
+      z4: ['双护盾防重扣重算', '原材耗用：0 重扣', '计件工资：稳住 10 件'],
+      z5: ['生成报废单 OUT-DEMO-02', '库存净额扣减准确', '原良品入库记录可追溯'],
+      z6: ['63 / 63 专项单测通过', '真单据库表对账一致', 'SVG getBBox 零溢出'],
+      steps: [
+        { box: [18, 38, 236, 230], badge: '第 1 步', delta: '补废高危入口', msg: '已入库良品挑出坏品后原地补废，由 63 项真事务单测与 5 张 dist/ 实拍双验。' },
+        { box: [272, 38, 236, 112], badge: '第 2 步', delta: 'WIP → 报废出库', msg: '引擎先扣未入库在制品 WIP，超额部分自动拆出报废出库单冲库。' },
+        { box: [272, 162, 236, 106], badge: '第 3 步', delta: '0 重扣 · 0 重算', msg: '双护盾锁住原材耗用不再二次扣减，工人计件工资仍停在 10 件不变。' },
+        { box: [526, 38, 236, 230], badge: '第 4 步', delta: '63 / 63 实证闭环', msg: '产出 OUT-DEMO-02 台账可溯源，专项单测 63/63 通过且真单对账一致。' }
+      ]
+    }
+  };
+
+  function setTxt(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
+
+  function applySceneAndCmp() {
+    document.querySelectorAll('.seg-btn[data-scene]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.scene === state.scene ? 'true' : 'false');
+    });
+    document.querySelectorAll('.scene-panel').forEach(function (p) {
+      p.classList.toggle('is-active', p.id === 'scene-' + state.scene);
+    });
+    document.querySelectorAll('.cmp-btn[data-cmp]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.cmp === state.cmp ? 'true' : 'false');
+    });
+
+    ['review', 'spotlight', 'qa'].forEach(function (s) {
+      var grid = document.getElementById('grid-' + s);
+      if (!grid) return;
+      grid.classList.toggle('is-both', state.cmp === 'both');
+      var before = grid.querySelector('.pane-before');
+      var after = grid.querySelector('.pane-after');
+      if (before) before.style.display = (state.cmp === 'after') ? 'none' : '';
+      if (after) after.style.display = (state.cmp === 'before') ? 'none' : '';
+      var sub = document.getElementById('subctrl-' + s);
+      if (sub) sub.style.display = (state.scene === s) ? 'flex' : 'none';
+    });
+
+    if (state.scene === 'qa') renderQa();
+    if (state.scene === 'spotlight') renderSpotOverlay();
+  }
+
+  function resetSpotNodes() {
+    setTxt('s-n1-val', '待审核');
+    setTxt('s-n1-tag', '本次倒冲 22 件');
+    setTxt('s-n2-val', '50 件');
+    setTxt('s-n2-tag', '扣减前基线库存');
+    var bar = document.getElementById('s-n2-bar');
+    if (bar) bar.setAttribute('width', '132');
+    setTxt('s-n3-val', '0 件');
+    setTxt('s-n3-tag', '等待审核入池');
+    setTxt('s-n4-val', '稳住 10 件');
+    setTxt('s-n4-tag', '原材耗用不重复扣');
+  }
+
+  function renderSpotStateUpTo(stepNum) {
+    resetSpotNodes();
+    for (var i = 0; i < stepNum; i++) {
+      spotSteps[i].apply();
+    }
+    renderSpotOverlay();
+  }
+
+  function renderSpotOverlay() {
+    var dim = document.getElementById('spot-dim');
+    var ring = document.getElementById('spot-ring');
+    var hole = document.getElementById('spot-hole');
+    var badge = document.getElementById('spot-badge');
+    var badgeBg = document.getElementById('spot-badge-bg');
+    var badgeTx = document.getElementById('spot-badge-tx');
+
+    var dots = document.querySelectorAll('#spot-dots .dot');
+    dots.forEach(function (d, i) {
+      d.className = 'dot' + (i + 1 < state.spotStep ? ' is-done' : (i + 1 === state.spotStep ? ' is-cur' : ''));
+    });
+
+    var prevBtn = document.getElementById('spot-prev');
+    var nextBtn = document.getElementById('spot-next');
+    var skipBtn = document.getElementById('spot-skip');
+
+    if (state.spotStep === 0) {
+      dim.style.display = 'none';
+      ring.style.display = 'none';
+      badge.style.display = 'none';
+      hole.setAttribute('width', '0');
+      hole.setAttribute('height', '0');
+      setTxt('spot-step-label', state.spotSpeed === 'fast' ? '快玩模式' : '就绪 · 共 4 步');
+      setTxt('spot-delta', '基线态');
+      setTxt('spot-msg', state.spotSpeed === 'fast'
+        ? '快玩已开：点「模拟报工倒冲」直接落定全部 4 处状态，方便连点试边界。'
+        : '点上方「模拟报工倒冲」，暗幕只照亮当前变化的 1 个区域（支持空格 / 方向键）。');
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      skipBtn.disabled = true;
+      return;
+    }
+
+    if (state.spotStep > spotSteps.length) {
+      dim.style.display = 'none';
+      ring.style.display = 'none';
+      badge.style.display = 'none';
+      hole.setAttribute('width', '0');
+      hole.setAttribute('height', '0');
+      dots.forEach(function (d) { d.className = 'dot is-done'; });
+      setTxt('spot-step-label', '已完成 4 / 4 步');
+      setTxt('spot-delta', '50 → 28 · 工资 10');
+      setTxt('spot-msg', '全部 4 步演化完成。可点「← 上一步」无损回看任意一步，或切快玩重试。');
+      prevBtn.disabled = false;
+      nextBtn.disabled = true;
+      skipBtn.disabled = true;
+      return;
+    }
+
+    var st = spotSteps[state.spotStep - 1];
+    var pad = 6;
+    var rx = st.box[0] - pad;
+    var ry = st.box[1] - pad;
+    var rw = st.box[2] + pad * 2;
+    var rh = st.box[3] + pad * 2;
+
+    var snap = (state.spotStep === 1);
+    hole.classList.toggle('no-anim', snap);
+    ring.classList.toggle('no-anim', snap);
+    hole.setAttribute('x', rx);
+    hole.setAttribute('y', ry);
+    hole.setAttribute('width', rw);
+    hole.setAttribute('height', rh);
+    ring.setAttribute('x', rx);
+    ring.setAttribute('y', ry);
+    ring.setAttribute('width', rw);
+    ring.setAttribute('height', rh);
+
+    var bx = Math.min(Math.max(rx, 8), 760 - 74);
+    var by = Math.max(ry - 26, 6);
+    badgeBg.setAttribute('x', bx);
+    badgeBg.setAttribute('y', by);
+    badgeTx.setAttribute('x', bx + 32);
+    badgeTx.setAttribute('y', by + 15);
+    badgeTx.textContent = st.badge;
+
+    dim.style.display = '';
+    ring.style.display = '';
+    badge.style.display = '';
+
+    setTxt('spot-step-label', '第 ' + state.spotStep + ' / 4 步');
+    setTxt('spot-delta', st.delta);
+    setTxt('spot-msg', st.msg);
+    prevBtn.disabled = (state.spotStep <= 1);
+    nextBtn.disabled = false;
+    nextBtn.textContent = (state.spotStep === 4) ? '完成' : '下一步 →';
+    skipBtn.disabled = false;
+  }
+
+  function renderQa() {
+    var data = qaCases[state.qaCase];
+    ['z1', 'z2', 'z3', 'z4', 'z5', 'z6'].forEach(function (k) {
+      setTxt('qa-' + k + '-t', data[k][0]);
+      setTxt('qa-' + k + '-l1', data[k][1]);
+      setTxt('qa-' + k + '-l2', data[k][2]);
+    });
+
+    document.querySelectorAll('.mini-btn[data-case]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.case === state.qaCase ? 'true' : 'false');
+    });
+    document.querySelectorAll('.mini-btn[data-qamode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.qamode === state.qaMode ? 'true' : 'false');
+    });
+
+    var dotsWrap = document.getElementById('qa-dots');
+    dotsWrap.innerHTML = '';
+    for (var i = 1; i <= data.steps.length; i++) {
+      var sp = document.createElement('span');
+      sp.className = 'dot' + (state.qaMode === 'all' ? ' is-done' : (i < state.qaStep ? ' is-done' : (i === state.qaStep ? ' is-cur' : '')));
+      dotsWrap.appendChild(sp);
+    }
+
+    var dim = document.getElementById('qa-dim');
+    var ring = document.getElementById('qa-ring');
+    var hole = document.getElementById('qa-hole');
+    var badge = document.getElementById('qa-badge');
+    var badgeBg = document.getElementById('qa-badge-bg');
+    var badgeTx = document.getElementById('qa-badge-tx');
+    var prevBtn = document.getElementById('qa-prev');
+    var nextBtn = document.getElementById('qa-next');
+
+    if (state.qaMode === 'all') {
+      dim.style.display = 'none';
+      ring.style.display = 'none';
+      badge.style.display = 'none';
+      hole.setAttribute('width', '0');
+      hole.setAttribute('height', '0');
+      setTxt('qa-step-label', '全亮总览');
+      setTxt('qa-delta', state.qaCase === 'legacy' ? '老客户零回归' : '高危事后补废');
+      setTxt('qa-msg', '六区证据同时点亮，一眼扫完入口、方式、引擎流转、防坑护盾、单据与真证据。');
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    var st = data.steps[state.qaStep - 1];
+    var pad = 5;
+    var rx = st.box[0] - pad;
+    var ry = st.box[1] - pad;
+    var rw = st.box[2] + pad * 2;
+    var rh = st.box[3] + pad * 2;
+    hole.classList.toggle('no-anim', state.qaStep === 1);
+    ring.classList.toggle('no-anim', state.qaStep === 1);
+    hole.setAttribute('x', rx);
+    hole.setAttribute('y', ry);
+    hole.setAttribute('width', rw);
+    hole.setAttribute('height', rh);
+    ring.setAttribute('x', rx);
+    ring.setAttribute('y', ry);
+    ring.setAttribute('width', rw);
+    ring.setAttribute('height', rh);
+
+    var bx = Math.min(Math.max(rx, 8), 780 - 76);
+    var by = Math.max(ry - 24, 6);
+    badgeBg.setAttribute('x', bx);
+    badgeBg.setAttribute('y', by);
+    badgeTx.setAttribute('x', bx + 33);
+    badgeTx.setAttribute('y', by + 15);
+    badgeTx.textContent = st.badge;
+
+    dim.style.display = '';
+    ring.style.display = '';
+    badge.style.display = '';
+
+    setTxt('qa-step-label', '第 ' + state.qaStep + ' / ' + data.steps.length + ' 步');
+    setTxt('qa-delta', st.delta);
+    setTxt('qa-msg', st.msg);
+    prevBtn.disabled = (state.qaStep <= 1);
+    nextBtn.disabled = (state.qaStep >= data.steps.length);
+  }
+
+  // Event bindings
+  document.querySelectorAll('.seg-btn[data-scene]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.scene = b.dataset.scene;
+      applySceneAndCmp();
+    });
+  });
+
+  document.querySelectorAll('.cmp-btn[data-cmp]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.cmp = b.dataset.cmp;
+      applySceneAndCmp();
+    });
+  });
+
+  // Scene 1 assumption check
+  var feedbackMap = {
+    agree: '当前反馈：同意该假设，保留「提示主人一键消化」的稳妥边界。',
+    tweak: '当前反馈：需要微调——请改为「重读 3 次或停留超 2 分钟」再提示消化。',
+    skip: '当前反馈：暂不做 Chrome 重读检测，仅保留手工一键消化。'
+  };
+  document.querySelectorAll('.ab-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var val = b.dataset.val;
+      document.querySelectorAll('.ab-btn').forEach(function (x) {
+        x.setAttribute('aria-pressed', x.dataset.val === val ? 'true' : 'false');
+      });
+      setTxt('synth-feedback', feedbackMap[val]);
+    });
+  });
+
+  // Scene 2 old flash replica
+  document.getElementById('btn-old-flash').addEventListener('click', function () {
+    setTxt('old-v1', '已通过'); setTxt('old-n1', '同时改完');
+    setTxt('old-v2', '28 件'); setTxt('old-n2', '同时改完');
+    setTxt('old-v3', '22 件'); setTxt('old-n3', '同时改完');
+    setTxt('old-v4', '10 件'); setTxt('old-n4', '没看清是否重算');
+    document.querySelectorAll('#flash-grid .flash-box').forEach(function (el) { el.classList.add('is-jumped'); });
+  });
+  document.getElementById('btn-old-reset').addEventListener('click', function () {
+    setTxt('old-v1', '待审核'); setTxt('old-n1', '');
+    setTxt('old-v2', '50 件'); setTxt('old-n2', '');
+    setTxt('old-v3', '0 件'); setTxt('old-n3', '');
+    setTxt('old-v4', '10 件'); setTxt('old-n4', '');
+    document.querySelectorAll('#flash-grid .flash-box').forEach(function (el) { el.classList.remove('is-jumped'); });
+  });
+
+  // Scene 2 spotlight controls
+  document.querySelectorAll('.mini-btn[data-speed]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.spotSpeed = b.dataset.speed;
+      document.querySelectorAll('.mini-btn[data-speed]').forEach(function (x) {
+        x.setAttribute('aria-pressed', x.dataset.speed === state.spotSpeed ? 'true' : 'false');
+      });
+      renderSpotOverlay();
+    });
+  });
+  document.getElementById('btn-run-report').addEventListener('click', function () {
+    if (state.cmp === 'before') {
+      state.cmp = 'after';
+      applySceneAndCmp();
+    }
+    if (state.spotSpeed === 'fast') {
+      state.spotStep = 5;
+      renderSpotStateUpTo(4);
+      setTxt('spot-step-label', '快玩完成');
+      setTxt('spot-delta', '50 → 28 · 聚池 22');
+      setTxt('spot-msg', '已跳过动画直接完成全部 4 处状态更新；切回「1 步 1 步讲」可慢放因果。');
+      return;
+    }
+    state.spotStep = 1;
+    renderSpotStateUpTo(1);
+  });
+  document.getElementById('btn-reset-spot').addEventListener('click', function () {
+    state.spotStep = 0;
+    renderSpotStateUpTo(0);
+  });
+  document.getElementById('spot-prev').addEventListener('click', function () {
+    if (state.spotStep > 1) {
+      state.spotStep -= 1;
+      renderSpotStateUpTo(Math.min(state.spotStep, 4));
+    }
+  });
+  document.getElementById('spot-next').addEventListener('click', function () {
+    if (state.spotStep >= 1 && state.spotStep <= 4) {
+      state.spotStep += 1;
+      renderSpotStateUpTo(Math.min(state.spotStep, 4));
+    }
+  });
+  document.getElementById('spot-skip').addEventListener('click', function () {
+    if (state.spotStep >= 1 && state.spotStep <= 4) {
+      state.spotStep = 5;
+      renderSpotStateUpTo(4);
+    }
+  });
+
+  // Scene 3 QA controls
+  document.querySelectorAll('.mini-btn[data-case]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.qaCase = b.dataset.case;
+      state.qaStep = 1;
+      renderQa();
+    });
+  });
+  document.querySelectorAll('.mini-btn[data-qamode]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      state.qaMode = b.dataset.qamode;
+      renderQa();
+    });
+  });
+  document.getElementById('qa-prev').addEventListener('click', function () {
+    if (state.qaStep > 1) {
+      state.qaStep -= 1;
+      renderQa();
+    }
+  });
+  document.getElementById('qa-next').addEventListener('click', function () {
+    var maxS = qaCases[state.qaCase].steps.length;
+    if (state.qaStep < maxS) {
+      state.qaStep += 1;
+      renderQa();
+    }
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', function (e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (state.scene === 'spotlight' && state.cmp !== 'before' && state.spotStep >= 1 && state.spotStep <= 5) {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        if (state.spotStep <= 4) document.getElementById('spot-next').click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        document.getElementById('spot-prev').click();
+      }
+    } else if (state.scene === 'qa' && state.cmp !== 'before' && state.qaMode === 'step') {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        document.getElementById('qa-next').click();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        document.getElementById('qa-prev').click();
+      }
+    }
+  });
+
+  applySceneAndCmp();
+  renderSpotStateUpTo(0);
+  renderQa();
+})();
+</script>
+</body>
+</html>

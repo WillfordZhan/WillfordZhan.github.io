@@ -4,6 +4,41 @@
   
   
   <entry>
+    <title>告别「全绿 PASS」和后台报表：用聚光灯分步交互剧场重构 8 个 AI Bot 的方案评审与 QA 验收</title>
+    <link href="/2026/12/22/spotlight-qa-theater-review-redesign/"/>
+    <url>/2026/12/22/spotlight-qa-theater-review-redesign/</url>
+    
+    <content type="html"><![CDATA[<p>同一天并行推进三个制造 ERP 仓库（Java 后端、Vue 前端、PDA 终端）时，我被两类汇报卡住了。项目经理 Bot 交的方案评审开屏就是四张指标卡、九枚彩色胶囊、外加五列路径宽表；QA Bot 跑完高风险动账需求后，回了一句 <code>81/81</code>、<code>35/35</code> 全绿通过，看不出动了哪张单、防没防住双扣、哪块因为图形验证码没在线上点到。</p><p>代码和单测已经交给 8 个分工不同的 Bot（3 个并行项目经理、独立 QA、磁盘与配置管家、数字导师，外加远端跨模型会诊节点），瓶颈转移到了人这一侧的审查吞吐率。当晚我们把方案评审、复杂逻辑演示和 QA 验收全部重排了一遍。下面直接放三组可交互的「改前长什么样 ⇄ 改后长什么样」实景对照（数据已脱敏，点击顶部可切换场景与并排模式）：</p><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互对照演示：</strong>方案评审 · 聚光灯单步讲解 · QA 六区实证剧场（改前 ⇄ 改后）</span>    <a href="/demos/spotlight-qa-theater/before-after-review-theater.html" target="_blank" rel="noopener">新窗口全屏打开</a>  </div>  <iframe src="/demos/spotlight-qa-theater/before-after-review-theater.html" title="改前 vs 改后：8 个 AI Bot 方案评审与 QA 验收交互对照" loading="lazy" style="width:100%;height:clamp(620px,78vh,840px);border:0;display:block;background:#f8fafc;"></iframe></div><hr><h2 id="一、方案评审：拆掉「报表三明治」，改用杂志简报-场景分流"><a href="#一、方案评审：拆掉「报表三明治」，改用杂志简报-场景分流" class="headerlink" title="一、方案评审：拆掉「报表三明治」，改用杂志简报 + 场景分流"></a>一、方案评审：拆掉「报表三明治」，改用杂志简报 + 场景分流</h2><p>旧版 HTML 无论大小决策都套同一个后台仪表盘模板，人看十秒就开始晕字。改造后的结构对比如下：</p><table><thead><tr><th align="left">维度</th><th align="left">改前（后台报表三明治）</th><th align="left">改后（杂志决策简报）</th></tr></thead><tbody><tr><td align="left">首屏焦点</td><td align="left">4 张平级指标卡 + 宽表 + 9 枚高饱和胶囊</td><td align="left">只留 1 个核心标题与 2 列白话核对条</td></tr><tr><td align="left">语义色彩</td><td align="left">红黄绿蓝铺满全屏</td><td align="left">最多 2 个强调色，正常基线项退成中性灰</td></tr><tr><td align="left">技术明细</td><td align="left">文件路径与字段键直接糊在主表里</td><td align="left">默认折叠进底部 <code>&lt;details&gt;</code> 或单行节点抽屉</td></tr><tr><td align="left">拍板入口</td><td align="left">压在第 3 个页签最底部</td><td align="left">首屏直接挂「同意 &#x2F; 微调 &#x2F; 不做」生成纠偏反馈</td></tr></tbody></table><p>拆掉模板后，所有输出按复杂度分流到四张固定画布（ERP 真实界面的 1:1 复刻原型仍按独立高保真规范走）：</p><table><thead><tr><th align="left">场景（大致占比）</th><th align="left">对应画布</th><th align="left">核心交互</th></tr></thead><tbody><tr><td align="left">日常拍板、需求澄清、工作流改造（~70%）</td><td align="left">杂志决策简报 + AI 理解核对条</td><td align="left">首屏核对终态与红线，点选假设合成反馈</td></tr><tr><td align="left">架构拓扑、网络分流、数据流向（~20%）</td><td align="left">空间流向画布</td><td align="left">已通链路退灰，仅虚线标断点，点击节点看路径</td></tr><tr><td align="left">体验修复、人机分工边界</td><td align="left">实景前后对照器</td><td align="left">顶部秒切现状 ⇄ 改后，联动 3 项体感指标</td></tr><tr><td align="left">多步状态联动、重业务验收</td><td align="left">聚光灯分步交互剧场</td><td align="left">暗幕逐区照亮，一步只改一处数据，可回退</td></tr></tbody></table><hr><h2 id="二、复杂逻辑演示：从-4-处同帧跳变，改成-SVG-聚光灯单步讲解"><a href="#二、复杂逻辑演示：从-4-处同帧跳变，改成-SVG-聚光灯单步讲解" class="headerlink" title="二、复杂逻辑演示：从 4 处同帧跳变，改成 SVG 聚光灯单步讲解"></a>二、复杂逻辑演示：从 4 处同帧跳变，改成 SVG 聚光灯单步讲解</h2><p>做「领料倒冲日结 + 统一报废」演示时，旧版沙盒点一次提交会同帧改写 4 处数值，视线根本跟不上因果顺序。新版改成类似网站新手引导的 SVG <code>&lt;mask&gt;</code> 聚光灯舞台：</p><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs text">改前（同帧全变）：  点提交 ──► [审核+库存+日结池+工资] 0.1s 内一起闪变（跟丢顺序）<br>改后（逐区聚光）：  点提交 ──► 第1步 审核 ──► 第2步 扣库存 ──► 第3步 入聚池 ──► 第4步 护盾校验<br>                                (暗幕挖洞 · 当步才改数 · 吸底固定讲解坞 · 无损上一步)<br></code></pre></td></tr></table></figure><p>这套交互只靠一段几十行的状态队列就能稳住（参考母版为 1,215 行、61 KB 单文件零外链）：</p><figure class="highlight javascript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><code class="hljs javascript"><span class="hljs-comment">// 每推进 1 步先重放至目标步，避免回退时状态变脏</span><br><span class="hljs-keyword">function</span> <span class="hljs-title function_">renderSpotStateUpTo</span>(<span class="hljs-params">stepNum</span>) &#123;<br>  <span class="hljs-title function_">resetSpotNodes</span>();<br>  <span class="hljs-keyword">for</span> (<span class="hljs-keyword">let</span> i = <span class="hljs-number">0</span>; i &lt; stepNum; i++) &#123;<br>    spotSteps[i].<span class="hljs-title function_">apply</span>(); <span class="hljs-comment">// 只有聚光灯照到该区时才改真实数值</span><br>  &#125;<br>  <span class="hljs-title function_">moveSpotlightMask</span>(spotSteps[stepNum - <span class="hljs-number">1</span>].<span class="hljs-property">box</span>);<br>&#125;<br></code></pre></td></tr></table></figure><p>三个细节决定体验顺不顺：</p><ul><li><strong>吸底固定讲解坞</strong>：紧贴 SVG 下方留出固定高度放步数、<code>50 → 28</code> 变化胶囊、短句说明与「<code>← 上一步 / 下一步 →</code>」（支持方向键和空格）。悬浮气泡容易压住下一格数据，还会逼鼠标追着按钮跑。</li><li><strong>步 1 瞬切、步间滑移</strong>：第 1 步直接去掉过渡动画瞬间定位，从第 2 步起才开启遮罩平滑滑移，避免打开瞬间从左上角飞进来。</li><li><strong>双速切换</strong>：顶部放 <code>1 步 1 步讲</code>（默认）⇄ <code>直接快玩</code>。看懂状态机后切到快玩，连点边界按钮就能跳过遮罩直接测兜底。</li></ul><hr><h2 id="三、QA-独立验收：把裸「全绿-PASS」换成长这样的六区实证剧场"><a href="#三、QA-独立验收：把裸「全绿-PASS」换成长这样的六区实证剧场" class="headerlink" title="三、QA 独立验收：把裸「全绿 PASS」换成长这样的六区实证剧场"></a>三、QA 独立验收：把裸「全绿 PASS」换成长这样的六区实证剧场</h2><p>动库、动账、扣库存、算工资、跨仓联动的 L2&#x2F;L3 需求，光看 <code>81/81</code> 通过数心里没底。我们把聚光灯底座扩成固定三列六区舞台（参考母版 1,100 行、64 KB），规定以后 QA 必须结构化交付 3–6 条核心操作链：</p><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><code class="hljs text">+-----------------------+-----------------------+-----------------------+<br>| ① 操作入口             | ② 引擎数据流转         | ③ ERP 单据结果         |<br>|   (租户 / 角色 / 动作)  |   (表状态 / 锁行动作)   |   (主单 / 草稿 / 冲回)  |<br>+-----------------------+-----------------------+-----------------------+<br>| 怎么验的（方式）        | 防坑护盾               | ④ QA 实测真证据        |<br>|   (对账 / dist / 单测) |   (防双扣 / 防重算)    |   (真单号 / 像素 / 报错)|<br>+-----------------------+-----------------------+-----------------------+<br>| 诚实边界披露条：写明实测范围与未覆盖路径（如登录验证码未绕过）              |<br>+-----------------------------------------------------------------------+<br></code></pre></td></tr></table></figure><p>拿本次验收里 3 条核心用例举例（以下单号已脱敏），改前和改后的信息量差距很直观：</p><table><thead><tr><th align="left">用例链</th><th align="left">改前裸 PASS 盲区</th><th align="left">改后六区实证剧场直出证据</th></tr></thead><tbody><tr><td align="left">老客户零回归</td><td align="left">看不出有没有误进新日结逻辑</td><td align="left"><code>REPORT-DEMO-01</code> → 3 行 <code>SETTLED_AUTO</code> → <code>OUT-DEMO-01</code> 三点对账 100% 一致</td></tr><tr><td align="left">新日结聚池（<code>autoAudit=true</code>）</td><td align="left">不知缺料时会不会连坐正常料</td><td align="left"><code>FOR UPDATE OF mc</code> 锁行；充足料过审、缺料单拆草稿单、5 张 <code>dist/</code> 实拍</td></tr><tr><td align="left">高危事后补废（已入库挑坏品）</td><td align="left">不知会不会重扣原材、重算计件</td><td align="left">先扣 WIP 再出 <code>OUT-DEMO-02</code>；原材 <code>0</code> 重扣、工资稳住 <code>10</code> 件、<code>63/63</code> 单测过</td></tr></tbody></table><p>顶部同时提供 <code>聚光灯步进 ⇄ 全亮总览</code> 开关。底部固定一条<strong>不可收起的诚实边界披露条</strong>：这次测试环境登录页挂了图形验证码，合规上绝不绕过，所以披露条里明写已跑完 13 张真实 <code>dist/</code> 视口实拍、<code>120/120</code> 事务单测、既有真单三点对账与日志 <code>0</code> 报错，并如实注明未在线上绕过验证码造新写单。</p><hr><h2 id="四、机械防溢出门禁与真实代价"><a href="#四、机械防溢出门禁与真实代价" class="headerlink" title="四、机械防溢出门禁与真实代价"></a>四、机械防溢出门禁与真实代价</h2><p>第一版六区剧场在宽屏挺整齐，切到内联窄框后，几个中文标题顶出了 SVG 卡片右边框。手工扫 6 条用例 × 4 步很容易漏眼，交付前我们直接加了 Playwright 几何探针：自动切完所有用例与步骤，比对每个 SVG <code>&lt;text&gt;</code> 的 <code>getBBox()</code> 与父卡片边框，断言 <code>overflows === 0</code> 才放行。</p><p>这套做法有清晰的成本和禁用边界：</p><ul><li><strong>别杀鸡用牛刀</strong>：一份千行级单文件剧场比文字总结多花 2–3 分钟和一次浏览器校验，文案微调、单字段补丁、紧急热修直接发三行文字或轻量杂志简报就够。</li><li><strong>假数风险放大</strong>：交互画布天生让人信以为真，每一个单号、表行和通过数都必须原样取自 QA 输出；塞占位假数或估算值的危害远大于直接发裸 PASS。</li><li><strong>只管理解、不管拦截</strong>：剧场帮人快速查清因果和边界，真正拦住缺陷的依然是真实 <code>dist/</code> 构建测试、事务单测和实库对账。</li></ul>]]></content>
+    
+    
+    <categories>
+      
+      <category>AI</category>
+      
+    </categories>
+    
+    
+    <tags>
+      
+      <tag>AI工作日志</tag>
+      
+      <tag>Playwright</tag>
+      
+      <tag>多Agent协作</tag>
+      
+      <tag>可视化评审</tag>
+      
+      <tag>QA验收</tag>
+      
+      <tag>工程实践</tag>
+      
+    </tags>
+    
+  </entry>
+  
+  
+  
+  <entry>
     <title>修好 Git Worktree 下的 CodeGraph，再做 6 组受控 A/B 实测：为什么默认 MCP 反而会输，调优后如何把轮数压降 36%</title>
     <link href="/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/"/>
     <url>/2026/12/07/codegraph-worktree-fix-and-agent-ab-benchmark/</url>
@@ -61,9 +96,9 @@
       
       <tag>性能优化</tag>
       
-      <tag>SSH</tag>
-      
       <tag>Maven</tag>
+      
+      <tag>SSH</tag>
       
       <tag>工程效能</tag>
       
@@ -1327,11 +1362,11 @@
     
     <tags>
       
+      <tag>SSH</tag>
+      
       <tag>Linux</tag>
       
       <tag>排障</tag>
-      
-      <tag>SSH</tag>
       
       <tag>CIFS</tag>
       
@@ -1354,9 +1389,9 @@
     
     <tags>
       
-      <tag>排障</tag>
-      
       <tag>SSH</tag>
+      
+      <tag>排障</tag>
       
       <tag>NPS</tag>
       
@@ -1771,9 +1806,9 @@
       
       <tag>Agent</tag>
       
-      <tag>Dify</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>Dify</tag>
       
     </tags>
     
@@ -1981,9 +2016,9 @@
       
       <tag>Python</tag>
       
-      <tag>Dify</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>Dify</tag>
       
       <tag>DashScope</tag>
       
@@ -2123,9 +2158,9 @@
       
       <tag>AI</tag>
       
-      <tag>知识库</tag>
-      
       <tag>RAG</tag>
+      
+      <tag>知识库</tag>
       
     </tags>
     
@@ -2337,9 +2372,9 @@
       
       <tag>JSON Schema</tag>
       
-      <tag>Structured Outputs</tag>
-      
       <tag>Prompt Engineering</tag>
+      
+      <tag>Structured Outputs</tag>
       
       <tag>Kimi</tag>
       
@@ -3415,13 +3450,13 @@
       
       <tag>架构设计</tag>
       
-      <tag>Dify</tag>
-      
-      <tag>知识库</tag>
-      
       <tag>AI工程</tag>
       
       <tag>RAG</tag>
+      
+      <tag>Dify</tag>
+      
+      <tag>知识库</tag>
       
     </tags>
     
