@@ -4,6 +4,41 @@
   
   
   <entry>
+    <title>同一条入库链路两套代码漂出 7 处差异：双端写库存对齐、纯搬家抽核与零夹带切流复盘</title>
+    <link href="/2026/12/25/dual-end-stock-bridge-align/"/>
+    <url>/2026/12/25/dual-end-stock-bridge-align/</url>
+    
+    <content type="html"><![CDATA[<p>制造 ERP 里有一条最高频也最容易出事故的链路：车间在平板&#x2F;掌机端提交生产报工并自动入库，计划员在电脑端做报工审核、成品入库或作废待审单。两边操作的是同一张库存账，写库逻辑却长期躺在电脑端和掌机端两套独立服务里。</p><p>本周做跨端清查时，我们在两套“看着差不多”的入库桥代码里翻出了 <strong>7 处真实行为漂移</strong>，其中包含多物料并发逆序加锁导致的死锁隐患，以及作废待审单漏重算移动加权单价。我们最终按“先修齐 7 处行为差异 → 0 字节改旧测试纯搬家抽核 → 剥离纯净 5 笔零夹带启双备机切流”三步收口，回归跑通 <strong>98 项核心用例</strong>与真库正反向归零对账，后续维护读码量下降 **73%～81%**。</p><p>先放一张脱敏的「双端写库存改前分头漂移 ⇄ 改后抽离共享核心」交互对比图（可点击切换改前&#x2F;改后架构与三处典型漂移点）：</p><div class="demo-embed" style="margin:1.25rem 0;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#f8fafc;">  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;font-size:13px;">    <span><strong>交互对比图：</strong>双端写库存 7 处漂移对齐（改前分头演进 ⇄ 改后纯搬家抽核）</span>    <a href="/demos/dual-end-stock-bridge-align/before-after-stock-bridge.html" target="_blank" rel="noopener">新窗口全屏打开</a>  </div>  <iframe src="/demos/dual-end-stock-bridge-align/before-after-stock-bridge.html" title="双端写库存 7 处漂移对齐：改前 vs 改后架构对照" loading="lazy" style="width:100%;height:clamp(540px,70vh,660px);border:0;display:block;background:#f8fafc;"></iframe></div><hr><h2 id="一、两套“差不多”的写库存代码，怎么悄悄漂出-7-处差异"><a href="#一、两套“差不多”的写库存代码，怎么悄悄漂出-7-处差异" class="headerlink" title="一、两套“差不多”的写库存代码，怎么悄悄漂出 7 处差异"></a>一、两套“差不多”的写库存代码，怎么悄悄漂出 7 处差异</h2><p>电脑端和掌机端最初共用同一套入库语义。后来车间提了快捷报工、扫码防重、移动端异常草稿保留等需求，两套代码分头演进，每次只改自己那一边，几个月后就在并发锁、单价核算和异常兜底上岔开了口子。</p><p>逐行比对两套写库存实现，7 处行为漂移的对比如下：</p><table><thead><tr><th align="left">漂移点</th><th align="left">电脑端现状</th><th align="left">掌机端漂移表现</th><th align="left">线上后果</th></tr></thead><tbody><tr><td align="left">多物料并发加锁顺序</td><td align="left">按物料编号升序逐行锁库存</td><td align="left">按入参列表原顺序加锁</td><td align="left">两端同时写同批物料时交叉互等死锁</td></tr><tr><td align="left">待审入库单作废重算</td><td align="left">先锁单头再锁库存行并重算实时库存与加权单价</td><td align="left">直接软删，未锁库存行也未触发重算</td><td align="left">残留虚增库存，或被带价作废单污染单价</td></tr><tr><td align="left">报废出库原因四项</td><td align="left">完整落盘原因编码、名称、分组与责任信息</td><td align="left">漏写报废原因四项</td><td align="left">废品归因统计断链，排查需回翻原始单</td></tr><tr><td align="left">缺计量单位校验</td><td align="left">直接拦停并报错</td><td align="left">静默兜底填上“件”继续入库</td><td align="left">掩盖主数据缺失，账面单位静默错账</td></tr><tr><td align="left">单号冲突重试与草稿保护</td><td align="left">冲突按策略重试</td><td align="left">冲突时容易误清本地已填草稿</td><td align="left">高并发撞号导致车间重录，或重复写入</td></tr><tr><td align="left">删除标记空值兼容</td><td align="left">兼容历史 <code>NULL</code> 删除标记</td><td align="left">过滤条件未覆盖空值</td><td align="left">部分历史老单在单端查不到</td></tr><tr><td align="left">制单人与审核人轨迹</td><td align="left">自动入库与人工审核留痕对齐</td><td align="left">写入时机与字段取值不一致</td><td align="left">审计台账对不上实际操作人</td></tr></tbody></table><p>两套实现只要还物理分开，修完一端后，下个需求仍会把另一端拉偏。</p><hr><h2 id="二、为什么拆成两步：先逐项修齐行为，再-0-字节改测试纯搬家抽核"><a href="#二、为什么拆成两步：先逐项修齐行为，再-0-字节改测试纯搬家抽核" class="headerlink" title="二、为什么拆成两步：先逐项修齐行为，再 0 字节改测试纯搬家抽核"></a>二、为什么拆成两步：先逐项修齐行为，再 0 字节改测试纯搬家抽核</h2><p>拿到 7 处差异清单后，最省事的想法是一次性新建共享服务，顺手把 7 个问题一并修掉。按这次动库存的风险等级，我们拆成了严格隔离的两个阶段：阶段 A 只修行为差异、不动类结构；阶段 B 只搬代码抽核、不改一行行为。</p><p>拆成两步是为了隔离归因。一次提交同时改业务逻辑和挪动上千行代码，回归测试报错时很难立刻分清是新修的锁顺序出了岔子，还是搬家时漏接了依赖。</p><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><code class="hljs text">改前：<br>  电脑端入库服务 ──(独立写库 + 升序锁 + 重算)──► 库存真账<br>  掌机端入库服务 ──(独立写库 + 漂移 7 处)─────► 库存真账<br><br>改后（阶段 A 齐行为 → 阶段 B 纯搬家）：<br>  电脑端入库薄壳 ─┐<br>                 ├──► ProductionStockBillCore (纯领域逻辑 · 0 框架注解)<br>  掌机端入库薄壳 ─┘        ├─ StockBillModel      (纯值模型 · 脱离 Web 入参)<br>                          └─ StockLedgerGateway  (账本适配接口 · 屏蔽持久层差异)<br>                                    │<br>                                    ▼<br>                               库存真账（双端锁序、重算、防重完全一致）<br></code></pre></td></tr></table></figure><p>阶段 A 按 4 笔原子提交逐项补齐双端差异：</p><ol><li>对齐掌机多物料库存按编号升序加锁顺序；</li><li>补齐掌机报废原因四项并兼容空删除标记；</li><li>补齐掌机作废待审单时的锁库与移动加权单价重算；</li><li>统一双端空单位拦截，并将单号冲突重试统一为 20 次且保留本地草稿（冲突耗尽返回 HTTP 500 保护掌机重试队列，避免静默丢单）。</li></ol><p>每对齐一项，就先用特征测试把目标行为钉死。等阶段 A 全部变绿后，阶段 B 才把两端共用主流程抽入无框架侵入的 <code>ProductionStockBillCore</code>，两端原有服务收薄成纯协议转换壳。</p><p>抽核时定了一条硬边界：共享核心不挂框架扫描注解，不反向依赖上层业务编排模块，也不改动已有测试文件。实际落地的那笔纯搬家提交，所有 <code>*Test.java</code> 文件的修改量严格为 <strong>0 字节</strong>，98 项既有核心用例一次跑绿，后续维护读码量下降 **73%～81%**。</p><hr><h2 id="三、怎么证明没写坏账：98-项用例与真库四步归零对账"><a href="#三、怎么证明没写坏账：98-项用例与真库四步归零对账" class="headerlink" title="三、怎么证明没写坏账：98 项用例与真库四步归零对账"></a>三、怎么证明没写坏账：98 项用例与真库四步归零对账</h2><p>动库存的改造单看 Mock 单测心里没底。验收按两层展开：本地先跑通 98 项涉测用例（含 64 项掌机入库&#x2F;防重&#x2F;边界测、13 项电脑入库桥测、5 项手工删单真库测与 19 项仓库架构守卫，其中 <strong>18 项真实数据库特征测全绿</strong>），再到测试环境跑完整正反向实单闭环并核对库表归零。</p><p>下面是一次完整闭环的真库三点对账实录（单号与租户已脱敏，基线库存 <code>1000</code> 件，基线单价 <code>0.00</code> 元）：</p><table><thead><tr><th align="left">步骤</th><th align="left">动作与脱敏单号</th><th align="left">库存变化</th><th align="left">单价变化</th><th align="left">真库核对关键列</th></tr></thead><tbody><tr><td align="left">1. 报工审核入库</td><td align="left">电脑端审核 <code>RPT-DEMO-01</code> → 生成 <code>IN-DEMO-01</code></td><td align="left"><code>1000 → 1005</code></td><td align="left"><code>0.00</code></td><td align="left">来源标记、状态、制单人与审核人一致，历史记新建+审核</td></tr><tr><td align="left">2. 报废四项出库</td><td align="left">报废单 <code>SCRAP-DEMO-01</code> → 生成 <code>OUT-DEMO-01</code></td><td align="left"><code>1005 → 1004</code></td><td align="left"><code>0.00</code></td><td align="left">原因 ID、编码、名称、分组四项完整落盘</td></tr><tr><td align="left">3. 待审作废保价</td><td align="left">反审作废 <code>IN-DEMO-02</code>（3 件）+ 手工删 <code>IN-DEMO-03</code>（2 件 @ 15 元）</td><td align="left">稳守 <code>1004</code></td><td align="left"><code>0.00</code></td><td align="left">先锁单头再锁库存；<code>15</code> 元作废单未污染现有加权单价</td></tr><tr><td align="left">4. 掌机直入与防重</td><td align="left">工位直报生成 <code>IN-DEMO-04</code>（+3 件），同幂等键重放 + 空单位提交</td><td align="left"><code>1004 → 1007</code></td><td align="left"><code>0.00</code></td><td align="left">重放直接返原单零双入库；空单位入参直返 HTTP 422</td></tr><tr><td align="left">5. 逆向冲销归零</td><td align="left">撤销报废 <code>+1</code>、反审掌机 <code>-3</code>、反审电脑 <code>-5</code></td><td align="left"><code>1007 → 1000.000000</code></td><td align="left"><code>0.00</code></td><td align="left"><code>1007 + 1 - 3 - 5 = 1000</code>，活动测试单据与配置零残留</td></tr></tbody></table><p>同时诚实记录测试边界：本次测试租户下未绑定实体掌机硬件编号，直接走硬件注册接口会触发环境记录冲突，因此独立掌机端口写入链路没有借用其他租户设备绕过校验，而是由 7 项掌机真库特征测、64 项掌机单测与电脑端 8 个制造页面浏览器巡检联合佐证。</p><hr><h2 id="四、上生产前踩刹车：为什么剥离纯净-5-笔，不顺带测试线-11-笔未验提交"><a href="#四、上生产前踩刹车：为什么剥离纯净-5-笔，不顺带测试线-11-笔未验提交" class="headerlink" title="四、上生产前踩刹车：为什么剥离纯净 5 笔，不顺带测试线 11 笔未验提交"></a>四、上生产前踩刹车：为什么剥离纯净 5 笔，不顺带测试线 11 笔未验提交</h2><p>测试环境验收全绿后，真正容易翻车的是发生产这一步。发布前脚本自动比对了「生产当前运行基线」与「开发测试分支头」，一下拉出两个必须避开的坑：</p><ol><li><strong>不能脱离生产基线裸发特性分支</strong>：线上现行发布分支里刚上线过分页全局排序的 SQL 映射改动，直接拿特性分支覆盖会把已上线功能打回退。</li><li><strong>不能直接拿开发测试分支整线发布</strong>：开发测试分支上叠加了 <strong>11 笔尚未部署测试服的同事提交</strong>，其中包含 2 笔高危改动——一笔改了 20 个文件（<code>+1,503</code> 行）调整实时库存查询映射，另一笔直接改了核心发货出库的加锁顺序。</li></ol><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><code class="hljs text">方案对比：<br>  整条开发线直发  ──► 过检 5 笔 + 未验 11 笔（含 2 笔改库存 SQL/锁序）──► 风险不可控，拦停<br>  增量纯净剥离    ──► 线上现行基线 + 精准合入 5 笔过检提交（0 夹带）───► 仅重启双后台，安全切流<br></code></pre></td></tr></table></figure><p>我们最终选了增量纯净剥离方案：以线上现行发布基线为底座，只合入本次过检的 5 笔提交（4 笔行为对齐 + 1 笔纯搬家抽核）。发布前两道门禁全部跑绿——SQL 扫描确认 <strong>0 表结构变更、0 映射文件改动</strong>，合并预检确认与开发线零冲突、无漏回灌，受影响范围收窄到电脑端与掌机端两个后台服务，其余服务与前端零触达。</p><p>部署环节同样不做热覆盖，改为双空闲备机灰度启稳：</p><ul><li>电脑端空闲备机启动 <strong>85 秒</strong>进入健康态，版本指纹与纯净 5 笔基线一致；</li><li>掌机端空闲备机启动 <strong>73 秒</strong>进入健康态，入口探活返回 HTTP 200；</li><li>切流前先跑网关上游路由 dry-run 核对精确切换点，切流瞬间旧机仍作为备份留守，出现异常先秒级退回旧机再排查。</li></ul><hr><h2 id="五、真实代价、遗留边界与适用场景"><a href="#五、真实代价、遗留边界与适用场景" class="headerlink" title="五、真实代价、遗留边界与适用场景"></a>五、真实代价、遗留边界与适用场景</h2><p>这套“双阶段重构 + 真库归零 + 零夹带双备机切流”走完，引入的额外成本和尚未消除的边界同样需要摊开记账：</p><ul><li><strong>两阶段的多一轮往返成本</strong>：阶段 A 补在掌机原服务里的适配代码，在阶段 B 会被立刻迁走，整体多出一轮代码评审与提测沟通；抽出的账本适配层在后续若只剩单端迭代，也会多出一次间接调用跳转。</li><li><strong>独立剥离发布线的合入纪律</strong>：精准挑出 5 笔合入发布基线后，必须立刻校验开发分支与发布分支的合并无冲突，否则后续同文件继续开发容易攒出大面积冲突。</li><li><strong>两项记录在案的非阻断边界</strong>：<ol><li>新物料首次并发建立库存快照行时，逻辑上是先 <code>SELECT ... FOR UPDATE</code> 返空后再执行插入；在 <code>READ COMMITTED</code> 隔离级别且未建唯一约束的条件下，极低概率仍存在并发首插双行风险，后续需评估补齐唯一键或幂等插入。</li><li>掌机宿主未启用统一的 SQL 租户拦截器，部分持久化查询仍依赖物理分库隔离；若未来演进为多租户共享物理库，必须把显式 <code>tenant_id</code> 过滤补齐到每一条映射查询。</li></ol></li></ul><p>最后说适用边界：这套重流程只值得用在<strong>动账、写库存、跨端双写、以及存量高风险核心重构</strong>上。纯文案调整、单页样式微调或无状态小功能，直接跑通单测和守卫快速发布即可，强行拆两阶段加零夹带剥离反而把正常迭代拖慢。</p>]]></content>
+    
+    
+    <categories>
+      
+      <category>AI</category>
+      
+    </categories>
+    
+    
+    <tags>
+      
+      <tag>AI工作日志</tag>
+      
+      <tag>架构重构</tag>
+      
+      <tag>制造ERP</tag>
+      
+      <tag>并发锁</tag>
+      
+      <tag>灰度切流</tag>
+      
+      <tag>工程实践</tag>
+      
+    </tags>
+    
+  </entry>
+  
+  
+  
+  <entry>
     <title>告别「全绿 PASS」和后台报表：用聚光灯分步交互剧场重构 8 个 AI Bot 的方案评审与 QA 验收</title>
     <link href="/2026/12/22/spotlight-qa-theater-review-redesign/"/>
     <url>/2026/12/22/spotlight-qa-theater-review-redesign/</url>
@@ -22,6 +57,8 @@
       
       <tag>AI工作日志</tag>
       
+      <tag>工程实践</tag>
+      
       <tag>Playwright</tag>
       
       <tag>多Agent协作</tag>
@@ -29,8 +66,6 @@
       <tag>可视化评审</tag>
       
       <tag>QA验收</tag>
-      
-      <tag>工程实践</tag>
       
     </tags>
     
@@ -2894,9 +2929,9 @@
       
       <tag>FastAPI</tag>
       
-      <tag>Guardrails</tag>
-      
       <tag>Memory</tag>
+      
+      <tag>Guardrails</tag>
       
       <tag>Prompt Engineering</tag>
       
@@ -2970,9 +3005,9 @@
       
       <tag>Prompt Injection</tag>
       
-      <tag>Guardrails</tag>
-      
       <tag>Memory</tag>
+      
+      <tag>Guardrails</tag>
       
     </tags>
     
@@ -3003,11 +3038,11 @@
       
       <tag>OpenClaw</tag>
       
-      <tag>Memory</tag>
-      
       <tag>AI Orchestrator</tag>
       
       <tag>Tool Guardrails</tag>
+      
+      <tag>Memory</tag>
       
     </tags>
     
@@ -3236,11 +3271,11 @@
       
       <tag>ReAct</tag>
       
-      <tag>Qwen</tag>
-      
       <tag>Orchestrator</tag>
       
       <tag>IntentRouter</tag>
+      
+      <tag>Qwen</tag>
       
       <tag>PolicyEngine</tag>
       
