@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="light dark" />
+<title>双端写库存 7 处漂移对齐：改前 ⇄ 改后架构对照</title>
+<script>if (window.self === window.top) document.documentElement.classList.add('is-standalone');</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --v-canvas: #f3f5f8;
+    --v-surface: #ffffff;
+    --v-surface-2: #f8fafc;
+    --v-well: #f1f5f9;
+    --v-text: #0f172a;
+    --v-text-body: #1e293b;
+    --v-text-2: #475569;
+    --v-text-3: #64748b;
+    --v-border-soft: #e2e8f0;
+    --v-border: #cbd5e1;
+    --v-border-strong: #94a3b8;
+    --v-blue: #2563eb;
+    --v-blue-ink: #1d4ed8;
+    --v-blue-tint: #eff6ff;
+    --v-blue-border: #bfdbfe;
+    --v-red: #dc2626;
+    --v-red-ink: #b91c1c;
+    --v-red-tint: #fef2f2;
+    --v-red-border: #fecaca;
+    --v-green-ink: #15803d;
+    --v-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --v-canvas: #121212;
+      --v-surface: #1a1a1a;
+      --v-surface-2: #242424;
+      --v-well: #141414;
+      --v-text: #f5f5f5;
+      --v-text-body: #e5e5e5;
+      --v-text-2: #a8a8a8;
+      --v-text-3: #7c7c7c;
+      --v-border-soft: rgba(255, 255, 255, 0.055);
+      --v-border: rgba(255, 255, 255, 0.085);
+      --v-border-strong: rgba(255, 255, 255, 0.14);
+      --v-blue: #0a84ff;
+      --v-blue-ink: #409cff;
+      --v-blue-tint: rgba(10, 132, 255, 0.16);
+      --v-blue-border: rgba(10, 132, 255, 0.34);
+      --v-red: #ff453a;
+      --v-red-ink: #ff6961;
+      --v-red-tint: rgba(255, 69, 58, 0.15);
+      --v-red-border: rgba(255, 69, 58, 0.32);
+      --v-green-ink: #3ae065;
+      --v-shadow-sm: inset 0 0.5px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.36);
+    }
+  }
+
+  @supports (color: light-dark(#fff, #000)) {
+    :root {
+      --v-canvas: light-dark(#f3f5f8, #121212);
+      --v-surface: light-dark(#ffffff, #1a1a1a);
+      --v-surface-2: light-dark(#f8fafc, #242424);
+      --v-well: light-dark(#f1f5f9, #141414);
+      --v-text: light-dark(#0f172a, #f5f5f5);
+      --v-text-body: light-dark(#1e293b, #e5e5e5);
+      --v-text-2: light-dark(#475569, #a8a8a8);
+      --v-text-3: light-dark(#64748b, #7c7c7c);
+      --v-border-soft: light-dark(#e2e8f0, rgba(255, 255, 255, 0.055));
+      --v-border: light-dark(#cbd5e1, rgba(255, 255, 255, 0.085));
+      --v-border-strong: light-dark(#94a3b8, rgba(255, 255, 255, 0.14));
+      --v-blue: light-dark(#2563eb, #0a84ff);
+      --v-blue-ink: light-dark(#1d4ed8, #409cff);
+      --v-blue-tint: light-dark(#eff6ff, rgba(10, 132, 255, 0.16));
+      --v-blue-border: light-dark(#bfdbfe, rgba(10, 132, 255, 0.34));
+      --v-red: light-dark(#dc2626, #ff453a);
+      --v-red-ink: light-dark(#b91c1c, #ff6961);
+      --v-red-tint: light-dark(#fef2f2, rgba(255, 69, 58, 0.15));
+      --v-red-border: light-dark(#fecaca, rgba(255, 69, 58, 0.32));
+      --v-green-ink: light-dark(#15803d, #3ae065);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    background: var(--background, var(--v-canvas));
+    color: var(--foreground, var(--v-text));
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .proto-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px;
+  }
+
+  html.is-standalone body {
+    padding: clamp(14px, 2.8vw, 26px) clamp(14px, 3.6vw, 34px);
+    background: var(--v-canvas);
+  }
+  html.is-standalone .proto-shell {
+    max-width: 1020px;
+    margin: 0 auto;
+    padding: 0;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  .top-bar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--v-border-soft);
+  }
+
+  .kicker {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--v-text-2);
+    letter-spacing: 0.02em;
+  }
+
+  h1 {
+    margin: 2px 0 0;
+    font-size: clamp(18px, 2.2vw, 22px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--v-text);
+    line-height: 1.3;
+  }
+
+  .panel {
+    background: var(--v-surface);
+    border: 1px solid var(--v-border);
+    border-radius: 12px;
+    padding: clamp(14px, 2vw, 20px);
+    box-shadow: var(--v-shadow-sm);
+    min-width: 0;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+
+  .phase-toggle {
+    display: inline-flex;
+    padding: 3px;
+    background: var(--v-well);
+    border: 1px solid var(--v-border-soft);
+    border-radius: 8px;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+
+  .phase-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--v-text-2);
+    padding: 6px 13px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .phase-btn.is-risk.is-active {
+    color: var(--v-red-ink);
+    border-color: var(--v-red-border);
+    background: var(--v-red-tint);
+  }
+
+  .phase-btn.is-clean.is-active {
+    color: var(--v-blue-ink);
+    border-color: var(--v-blue-border);
+    background: var(--v-blue-tint);
+  }
+
+  .metric-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--v-border-soft);
+    background: var(--v-surface-2);
+    color: var(--v-text-2);
+  }
+
+  .metric-chip.is-blue {
+    background: var(--v-blue-tint);
+    border-color: var(--v-blue-border);
+    color: var(--v-blue-ink);
+  }
+
+  .metric-chip.is-red {
+    background: var(--v-red-tint);
+    border-color: var(--v-red-border);
+    color: var(--v-red-ink);
+  }
+
+  .svg-well {
+    background: var(--v-well);
+    border: 1px solid var(--v-border-soft);
+    border-radius: 10px;
+    padding: 12px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .svg-stage {
+    width: 100%;
+    min-width: 600px;
+    height: auto;
+    display: block;
+  }
+
+  .drift-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 14px 0 12px;
+  }
+
+  .pill-btn {
+    appearance: none;
+    border: 1px solid var(--v-border);
+    background: var(--v-surface-2);
+    color: var(--v-text-2);
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .pill-btn.is-active {
+    background: var(--v-blue-tint);
+    border-color: var(--v-blue-border);
+    color: var(--v-blue-ink);
+  }
+
+  .contrast-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .contrast-box {
+    background: var(--v-surface-2);
+    border: 1px solid var(--v-border-soft);
+    border-radius: 9px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .contrast-box.is-before { border-left: 3px solid var(--v-red); }
+  .contrast-box.is-after { border-left: 3px solid var(--v-blue); }
+
+  .box-tag { font-size: 11.5px; font-weight: 700; color: var(--v-text-3); }
+  .contrast-box.is-before .box-tag { color: var(--v-red-ink); }
+  .contrast-box.is-after .box-tag { color: var(--v-blue-ink); }
+
+  .box-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--v-text); }
+  .box-desc { margin: 0; font-size: 13px; color: var(--v-text-body); line-height: 1.55; }
+
+  details.ledger {
+    background: var(--v-surface);
+    border: 1px solid var(--v-border-soft);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+
+  details.ledger summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--v-text-2);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details.ledger summary::-webkit-details-marker { display: none; }
+
+  .ledger-body {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--v-border-soft);
+    font-size: 12.5px;
+    color: var(--v-text-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  @media (max-width: 900px) {
+    .contrast-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  @media (max-width: 640px) {
+    .phase-toggle { width: 100%; }
+    .phase-btn { flex: 1 1 auto; text-align: center; }
+  }
+</style>
+</head>
+<body>
+<main class="proto-shell">
+  <header class="top-bar">
+    <div>
+      <div class="kicker">脱敏架构交互对照 · 电脑端与掌机端生产入库桥重构</div>
+      <h1>双端写库存 7 处漂移对齐：改前 ⇄ 改后</h1>
+    </div>
+    <span class="metric-chip is-blue tabular" id="arch-badge">纯搬家改旧测 0 字节 · 读码量降 73%～81%</span>
+  </header>
+
+  <section class="panel" aria-label="双端写库存改前改后架构对比">
+    <div class="toolbar">
+      <div class="phase-toggle" role="group" aria-label="架构改前改后切换" data-before-after="arch">
+        <button class="phase-btn is-risk" type="button" data-arch-mode="before">改前：两套服务分头漂移</button>
+        <button class="phase-btn is-clean is-active" type="button" data-arch-mode="after">改后：先齐行为再抽核</button>
+      </div>
+    </div>
+
+    <div class="svg-well">
+      <svg class="svg-stage" viewBox="0 0 860 198" xmlns="http://www.w3.org/2000/svg">
+        <g id="svg-arch-after">
+          <rect x="14" y="18" width="210" height="68" rx="9" fill="var(--v-surface)" stroke="var(--v-border)" stroke-width="1"/>
+          <text x="30" y="44" font-size="13" font-weight="700" fill="var(--v-text)">电脑端入库薄壳</text>
+          <text x="30" y="66" font-size="11.5" fill="var(--v-text-2)">报工审核 · 成品入库 · 待审作废</text>
+
+          <rect x="14" y="112" width="210" height="68" rx="9" fill="var(--v-surface)" stroke="var(--v-border)" stroke-width="1"/>
+          <text x="30" y="138" font-size="13" font-weight="700" fill="var(--v-text)">掌机端入库薄壳</text>
+          <text x="30" y="160" font-size="11.5" fill="var(--v-text-2)">工位直报 · 扫码防重 · 草稿保槽</text>
+
+          <path d="M224 52 C264 52 264 99 306 99" fill="none" stroke="var(--v-blue)" stroke-width="1.75"/>
+          <path d="M224 146 C264 146 264 99 306 99" fill="none" stroke="var(--v-blue)" stroke-width="1.75"/>
+          <polyline points="300,93 306,99 300,105" fill="none" stroke="var(--v-blue)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <rect x="314" y="24" width="318" height="150" rx="11" fill="var(--v-blue-tint)" stroke="var(--v-blue-border)" stroke-width="1.25"/>
+          <text x="334" y="52" font-size="14" font-weight="700" fill="var(--v-blue-ink)">共享入库核心（无框架侵入）</text>
+          <text x="334" y="76" font-size="12" fill="var(--v-text-body)">1. 多物料统一按编号升序加锁（消除互等死锁）</text>
+          <text x="334" y="99" font-size="12" fill="var(--v-text-body)">2. 待审作废先锁单头再锁库存、重算移动加权单价</text>
+          <text x="334" y="122" font-size="12" fill="var(--v-text-body)">3. 补齐报废四项与空单位直拦，冲突重试 20 次保草稿</text>
+          <text x="334" y="152" font-size="11.5" font-weight="600" fill="var(--v-text-2)">纯值模型 + 账本适配接口 · 98 项用例 0 改测全绿</text>
+
+          <line x1="632" y1="99" x2="676" y2="99" stroke="var(--v-blue)" stroke-width="1.75"/>
+          <polyline points="670,93 676,99 670,105" fill="none" stroke="var(--v-blue)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <rect x="684" y="42" width="162" height="114" rx="10" fill="var(--v-surface)" stroke="var(--v-border)" stroke-width="1"/>
+          <text x="702" y="72" font-size="13" font-weight="700" fill="var(--v-text)">同一套库存真账</text>
+          <text x="702" y="96" font-size="11.5" fill="var(--v-text-2)">锁序一致 · 单价一致</text>
+          <text x="702" y="117" font-size="11.5" fill="var(--v-text-2)">审计留痕 · 0 漂移</text>
+          <text x="702" y="140" font-size="11.5" font-weight="600" fill="var(--v-green-ink)">0 表结构迁移</text>
+        </g>
+
+        <g id="svg-arch-before" style="display:none">
+          <rect x="14" y="16" width="380" height="74" rx="9" fill="var(--v-surface)" stroke="var(--v-border)" stroke-width="1"/>
+          <text x="30" y="42" font-size="13" font-weight="700" fill="var(--v-text)">电脑端独立写库存实现</text>
+          <text x="30" y="64" font-size="11.5" fill="var(--v-text-2)">升序加锁 · 作废重算单价 · 报废四项齐全 · 空单位拦截</text>
+
+          <rect x="14" y="108" width="380" height="74" rx="9" fill="var(--v-red-tint)" stroke="var(--v-red-border)" stroke-width="1.25" stroke-dasharray="5 3"/>
+          <text x="30" y="134" font-size="13" font-weight="700" fill="var(--v-red-ink)">掌机端独立写库存实现（已漂移 7 处）</text>
+          <text x="30" y="156" font-size="11.5" fill="var(--v-text-body)">按入参乱序锁 · 作废不锁库不重算 · 漏报废原因 · 静默填“件”</text>
+
+          <line x1="394" y1="53" x2="660" y2="86" stroke="var(--v-border-strong)" stroke-width="1.5"/>
+          <line x1="394" y1="145" x2="660" y2="112" stroke="var(--v-red)" stroke-width="1.75" stroke-dasharray="5 3"/>
+
+          <rect x="444" y="76" width="182" height="46" rx="8" fill="var(--v-surface)" stroke="var(--v-red-border)" stroke-width="1"/>
+          <text x="460" y="96" font-size="11.5" font-weight="700" fill="var(--v-red-ink)">并发交叉锁序撞车</text>
+          <text x="460" y="113" font-size="11" fill="var(--v-text-2)">改一端漏另一端</text>
+
+          <rect x="668" y="42" width="178" height="114" rx="10" fill="var(--v-surface)" stroke="var(--v-red-border)" stroke-width="1"/>
+          <text x="686" y="72" font-size="13" font-weight="700" fill="var(--v-text)">同一套库存真账</text>
+          <text x="686" y="96" font-size="11.5" fill="var(--v-red-ink)">并发死锁隐患</text>
+          <text x="686" y="117" font-size="11.5" fill="var(--v-red-ink)">作废残留错价与虚库</text>
+          <text x="686" y="140" font-size="11.5" fill="var(--v-text-2)">双端审计轨迹对不上</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="drift-pills" role="group" aria-label="典型漂移点对比">
+      <button class="pill-btn is-active" type="button" data-drift="lock">多物料并发锁序</button>
+      <button class="pill-btn" type="button" data-drift="void">待审作废与单价重算</button>
+      <button class="pill-btn" type="button" data-drift="scrap">报废四项与空单位兜底</button>
+    </div>
+
+    <div class="contrast-grid">
+      <div class="contrast-box is-before">
+        <span class="box-tag">改前 · 隐蔽漂移</span>
+        <h3 class="box-title" id="drift-before-title">电脑升序加锁，掌机按入参原顺序加锁</h3>
+        <p class="box-desc" id="drift-before-desc">两边同时写入同一批物料但顺序相反时，数据库行锁交叉互等触发死锁。</p>
+      </div>
+      <div class="contrast-box is-after">
+        <span class="box-tag">改后 · 统一核心收口</span>
+        <h3 class="box-title" id="drift-after-title">双端在共享核心内统一按物料编号升序锁定</h3>
+        <p class="box-desc" id="drift-after-desc">锁定顺序成为共享核心的固定前置步骤，新入口自动继承，不再依赖人工记忆。</p>
+      </div>
+    </div>
+  </section>
+
+  <details class="ledger">
+    <summary>
+      <span>展开测试矩阵分布与两项留底边界说明（已脱敏）</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div class="ledger-body">
+      <div><strong>98 项核心回归拆分</strong>：掌机入库与防重边界 64 项（含真库特征测 7 项）+ 电脑端入库桥 13 项（含真库特征测 6 项）+ 手工待审删单真库测 5 项 + 仓库架构守卫 19 项（交叉去重合计 98 项全绿，其中真库特征测 18/18）。</div>
+      <div><strong>两项记录在案的非阻断边界</strong>：① 新物料首次并发建库存快照行时，先查锁返空再插入在无唯一键场景仍有极低概率双插；② 掌机宿主依赖物理分库隔离，若未来演进为共享物理库需补显式租户过滤条件。</div>
+    </div>
+  </details>
+</main>
+
+<script>
+(function () {
+  var DRIFTS = {
+    lock: {
+      bt: '电脑升序加锁，掌机按入参原顺序加锁',
+      bd: '两边同时写入同一批物料但顺序相反时，数据库行锁交叉互等触发死锁。',
+      at: '双端在共享核心内统一按物料编号升序锁定',
+      ad: '锁定顺序成为共享核心的固定前置步骤，新入口自动继承，不再依赖人工记忆。'
+    },
+    void: {
+      bt: '掌机作废待审入库单直接软删，不锁库也不重算',
+      bd: '容易残留虚增库存，或让带单价的作废单污染基线移动加权单价。',
+      at: '作废前先锁单头再锁库存行，强制触发实时库存与单价重算',
+      ad: '实测 15 元作废单软删后，账面库存稳守 1004 件、基线单价 0.00 元零污染。'
+    },
+    scrap: {
+      bt: '掌机漏写报废四项原因，缺单位静默填“件”，冲突易误清草稿',
+      bd: '废品归因统计断链，主数据缺失被静默掩盖，高并发撞号丢现场输入。',
+      at: '补齐报废四项并显式拦截空单位，单号冲突重试 20 次保留本地草稿',
+      ad: '重复点击同凭证直接返原单不双入库，空单位明确拦停返回校验错。'
+    }
+  };
+
+  document.querySelectorAll('[data-arch-mode]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var mode = btn.getAttribute('data-arch-mode');
+      document.querySelectorAll('[data-arch-mode]').forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      document.getElementById('svg-arch-after').style.display = mode === 'after' ? '' : 'none';
+      document.getElementById('svg-arch-before').style.display = mode === 'before' ? '' : 'none';
+      var badge = document.getElementById('arch-badge');
+      if (mode === 'before') {
+        badge.className = 'metric-chip is-red tabular';
+        badge.textContent = '两套代码物理分叉 · 暗藏 7 处行为漂移';
+      } else {
+        badge.className = 'metric-chip is-blue tabular';
+        badge.textContent = '纯搬家改旧测 0 字节 · 读码量降 73%～81%';
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-drift]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var d = DRIFTS[btn.getAttribute('data-drift')];
+      document.querySelectorAll('[data-drift]').forEach(function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      document.getElementById('drift-before-title').textContent = d.bt;
+      document.getElementById('drift-before-desc').textContent = d.bd;
+      document.getElementById('drift-after-title').textContent = d.at;
+      document.getElementById('drift-after-desc').textContent = d.ad;
+    });
+  });
+})();
+</script>
+</body>
+</html>
